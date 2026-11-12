@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Art Explainer - Official VIP Digital Access</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 flex flex-col justify-between min-h-screen p-4 font-sans">
+
+  <!-- Main Store Card -->
+  <main class="max-w-md w-full mx-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl text-center">
+    <div class="w-16 h-16 bg-blue-600/20 text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">
+      ⚡
+    </div>
+    <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
+    <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
+
+    <!-- Product / Service Details -->
+    <div class="my-6 p-4 rounded-xl bg-slate-800/60 border border-slate-700/50 text-left">
+      <div class="flex justify-between items-baseline">
+        <span class="font-semibold text-white">VIP Community Membership</span>
+        <span class="text-xl font-bold text-blue-400">₹99 <span class="text-xs text-slate-400 font-normal">/month</span></span>
+      </div>
+      <ul class="text-xs text-slate-300 mt-3 space-y-1.5 list-disc list-inside">
+        <li>Instant automated access to private Telegram community</li>
+        <li>Early access to narrated web novel summaries</li>
+        <li>Ad-free archive & high-quality audio files</li>
+      </ul>
+    </div>
+
+    <!-- Customer Input -->
+    <div class="space-y-3 mb-6 text-left">
+      <div>
+        <label class="text-xs text-slate-400 block mb-1">Full Name / Display Name</label>
+        <input id="userName" type="text" placeholder="Enter your name" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white" />
+      </div>
+    </div>
+
+    <button id="payBtn" onclick="initiatePayment()" class="w-full py-3 bg-blue-600 hover:bg-blue-500 transition font-semibold rounded-xl text-sm shadow-lg shadow-blue-600/30">
+      Pay ₹99 & Get Instant Access
+    </button>
+
+    <!-- Invite Link Box -->
+    <div id="resultBox" class="mt-6 hidden p-4 bg-emerald-950/40 border border-emerald-800/60 rounded-xl">
+      <p class="text-xs text-emerald-400 font-semibold mb-2">Payment Verified! Your Private Access Link:</p>
+      <a id="inviteLink" href="#" target="_blank" class="inline-block bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition">
+        Join Official Channel 🚀
+      </a>
+      <p class="text-[10px] text-slate-400 mt-2">Single-use verified invite link.</p>
+    </div>
+  </main>
+
+  <!-- Mandatory Legal Footer for Razorpay Approval -->
+  <footer class="max-w-2xl w-full mx-auto mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-400 space-y-3">
+    <div class="flex flex-wrap justify-center gap-4 text-slate-300 font-medium">
+      <button onclick="openModal('about')" class="hover:text-blue-400">About Us</button>
+      <button onclick="openModal('terms')" class="hover:text-blue-400">Terms & Conditions</button>
+      <button onclick="openModal('privacy')" class="hover:text-blue-400">Privacy Policy</button>
+      <button onclick="openModal('refund')" class="hover:text-blue-400">Refund Policy</button>
+      <button onclick="openModal('contact')" class="hover:text-blue-400">Contact Us</button>
+    </div>
+    <p class="text-[11px] text-slate-500">
+      Operated by <strong class="text-slate-300">Juned (Art Explainer Digital Media)</strong> • India
+    </p>
+  </footer>
+
+  <!-- Policy Modal -->
+  <div id="policyModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 max-w-lg w-full rounded-2xl p-6 text-left relative max-h-[80vh] overflow-y-auto">
+      <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
+      <h2 id="modalTitle" class="text-lg font-bold text-white mb-3"></h2>
+      <div id="modalBody" class="text-xs text-slate-300 space-y-2 leading-relaxed"></div>
+    </div>
+  </div>
+
+  <script>
+    const policies = {
+      about: {
+        title: "About Us",
+        body: "<p><strong>Art Explainer</strong> is an independent digital media and educational entertainment platform operated by Juned. We provide curated audio-visual story summaries, web novel explanations, and exclusive community discussions for literature and anime enthusiasts.</p>"
+      },
+      terms: {
+        title: "Terms & Conditions",
+        body: "<p>1. By purchasing a membership pass on Art Explainer, you gain temporary digital access to our private Telegram community.</p><p>2. Each invite link generated is strictly for single-user personal access. Sharing or reselling access links is prohibited and will result in immediate removal without refund.</p><p>3. Content provided inside the community is for personal entertainment only.</p>"
+      },
+      privacy: {
+        title: "Privacy Policy",
+        body: "<p>We respect your privacy. We collect minimal details (such as your name and payment transaction ID) solely to verify your subscription and generate your automated access link. All payments are securely processed via Razorpay. We never sell or share your personal data with third parties.</p>"
+      },
+      refund: {
+        title: "Refund & Cancellation Policy",
+        body: "<p><strong>Digital Access Policy:</strong> Since our service provides instant digital access to private content immediately upon payment verification, we generally do not offer refunds once the invite link has been generated and claimed.</p><p><strong>Failed Transactions:</strong> If money is deducted from your account and access is not granted due to a technical error, please contact us within 48 hours with your payment ID. Verified failed orders will be refunded to the original payment method within 5–7 business days.</p>"
+      },
+      contact: {
+        title: "Contact Us",
+        body: "<p>For support, billing queries, or access issues, reach out to us:</p><p><strong>Business Name:</strong> Art Explainer (Prop: Juned)</p><p><strong>Email:</strong> newn79677@gmail.com</p><p><strong>Support Hours:</strong> Monday – Saturday, 10:00 AM – 6:00 PM IST</p>"
+      }
+    };
+
+    function openModal(type) {
+      document.getElementById('modalTitle').innerText = policies[type].title;
+      document.getElementById('modalBody').innerHTML = policies[type].body;
+      document.getElementById('policyModal').classList.remove('hidden');
+      document.getElementById('policyModal').classList.add('flex');
+    }
+
+    function closeModal() {
+      document.getElementById('policyModal').classList.add('hidden');
+      document.getElementById('policyModal').classList.remove('flex');
+    }
+
+    async function initiatePayment() {
+      const name = document.getElementById('userName').value || 'Member';
+      const btn = document.getElementById('payBtn');
+      btn.innerText = 'Opening Checkout...';
+      btn.disabled = true;
+
+      try {
+        const orderRes = await fetch('/api/create-order', { method: 'POST' });
+        const orderData = await orderRes.json();
+
+        if (!orderData.orderId) {
+          alert('Failed to initialize payment.');
+          btn.disabled = false;
+          btn.innerText = 'Pay ₹99 & Get Instant Access';
+          return;
+        }
+
+        const options = {
+          key: orderData.keyId,
+          amount: orderData.amount,
+          currency: 'INR',
+          name: 'Art Explainer',
+          description: 'VIP Community Membership',
+          order_id: orderData.orderId,
+          handler: async function (response) {
+            btn.innerText = 'Verifying Payment...';
+            const verifyRes = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                name: name
+              })
+            });
+
+            const verifyData = await verifyRes.json();
+            if (verifyData.success) {
+              btn.classList.add('hidden');
+              document.getElementById('inviteLink').href = verifyData.inviteLink;
+              document.getElementById('resultBox').classList.remove('hidden');
+            } else {
+              alert('Payment Verification Failed!');
+              btn.disabled = false;
+              btn.innerText = 'Pay ₹99 & Get Instant Access';
+            }
+          },
+          prefill: { name: name },
+          theme: { color: '#2563eb' }
+        };
+
+        const rzp = new Razorpay(options);
+        rzp.on('payment.failed', function () {
+          alert('Payment Cancelled');
+          btn.disabled = false;
+          btn.innerText = 'Pay ₹99 & Get Instant Access';
+        });
+        rzp.open();
+      } catch (err) {
+        alert('Server unreachable');
+        btn.disabled = false;
+        btn.innerText = 'Pay ₹99 & Get Instant Access';
+      }
+    }
+  </script>
+</body>
+</html>
