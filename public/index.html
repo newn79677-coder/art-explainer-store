@@ -17,17 +17,37 @@
     <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
     <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
 
-    <!-- Product / Service Details -->
-    <div class="my-6 p-4 rounded-xl bg-slate-800/60 border border-slate-700/50 text-left">
-      <div class="flex justify-between items-baseline">
-        <span class="font-semibold text-white">VIP Community Membership</span>
-        <span class="text-xl font-bold text-blue-400">₹99 <span class="text-xs text-slate-400 font-normal">/month</span></span>
+    <!-- Plan Selector -->
+    <div class="my-6 space-y-2.5 text-left">
+      <label class="text-xs text-slate-400 block mb-1">Select Membership Plan</label>
+
+      <!-- Plan 1: ₹20 / 3 Days -->
+      <div onclick="selectPlan('3days', 20)" id="card-3days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
+        <div>
+          <p class="font-semibold text-white text-sm">3 Days Starter Pass</p>
+          <p class="text-[11px] text-slate-400">Instant private Telegram access for 3 days</p>
+        </div>
+        <span class="text-lg font-bold text-slate-200">₹20</span>
       </div>
-      <ul class="text-xs text-slate-300 mt-3 space-y-1.5 list-disc list-inside">
-        <li>Instant automated access to private Telegram community</li>
-        <li>Early access to narrated web novel summaries</li>
-        <li>Ad-free archive & high-quality audio files</li>
-      </ul>
+
+      <!-- Plan 2: ₹59 / 14 Days -->
+      <div onclick="selectPlan('14days', 59)" id="card-14days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
+        <div>
+          <p class="font-semibold text-white text-sm">14 Days Standard Pass</p>
+          <p class="text-[11px] text-slate-400">2 weeks early recaps & ad-free archive</p>
+        </div>
+        <span class="text-lg font-bold text-slate-200">₹59</span>
+      </div>
+
+      <!-- Plan 3: ₹99 / 1 Month (Default Selected) -->
+      <div onclick="selectPlan('1month', 99)" id="card-1month" class="plan-card cursor-pointer p-3.5 rounded-xl bg-blue-950/30 border-2 border-blue-500 transition flex justify-between items-center relative">
+        <span class="absolute -top-2.5 right-3 bg-blue-600 text-[10px] font-bold px-2 py-0.5 rounded-full text-white">POPULAR</span>
+        <div>
+          <p class="font-semibold text-white text-sm">1 Month VIP Membership</p>
+          <p class="text-[11px] text-slate-300">Full 30 days access + high-quality audio files</p>
+        </div>
+        <span class="text-lg font-bold text-blue-400">₹99</span>
+      </div>
     </div>
 
     <!-- Customer Input -->
@@ -48,7 +68,7 @@
       <a id="inviteLink" href="#" target="_blank" class="inline-block bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 rounded-lg text-sm font-semibold transition">
         Join Official Channel 🚀
       </a>
-      <p class="text-[10px] text-slate-400 mt-2">Single-use verified invite link.</p>
+      <p class="text-[10px] text-slate-400 mt-2">Single-use verified invite link (valid for 48 hours).</p>
     </div>
   </main>
 
@@ -76,6 +96,26 @@
   </div>
 
   <script>
+    let currentPlanId = '1month';
+    let currentPrice = 99;
+
+    function selectPlan(planId, price) {
+      currentPlanId = planId;
+      currentPrice = price;
+
+      document.querySelectorAll('.plan-card').forEach(card => {
+        card.className = 'plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center relative';
+      });
+
+      const activeCard = document.getElementById('card-' + planId);
+      activeCard.className = 'plan-card cursor-pointer p-3.5 rounded-xl bg-blue-950/30 border-2 border-blue-500 transition flex justify-between items-center relative';
+
+      const btn = document.getElementById('payBtn');
+      if (!btn.disabled) {
+        btn.innerText = `Pay ₹${price} & Get Instant Access`;
+      }
+    }
+
     const policies = {
       about: {
         title: "About Us",
@@ -83,7 +123,7 @@
       },
       terms: {
         title: "Terms & Conditions",
-        body: "<p>1. By purchasing a membership pass on Art Explainer, you gain temporary digital access to our private Telegram community.</p><p>2. Each invite link generated is strictly for single-user personal access. Sharing or reselling access links is prohibited and will result in immediate removal without refund.</p><p>3. Content provided inside the community is for personal entertainment only.</p>"
+        body: "<p>1. By purchasing a membership pass (3 Days, 14 Days, or 1 Month) on Art Explainer, you gain temporary digital access to our private Telegram community.</p><p>2. Each invite link generated is strictly for single-user personal access. Sharing or reselling access links is prohibited and will result in immediate removal without refund.</p><p>3. Content provided inside the community is for personal entertainment only.</p>"
       },
       privacy: {
         title: "Privacy Policy",
@@ -112,19 +152,23 @@
     }
 
     async function initiatePayment() {
-      const name = document.getElementById('userName').value || 'Member';
+      const name = document.getElementById('userName').value.trim() || 'Member';
       const btn = document.getElementById('payBtn');
       btn.innerText = 'Opening Checkout...';
       btn.disabled = true;
 
       try {
-        const orderRes = await fetch('/api/create-order', { method: 'POST' });
+        const orderRes = await fetch('/api/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ planId: currentPlanId })
+        });
         const orderData = await orderRes.json();
 
         if (!orderData.orderId) {
-          alert('Failed to initialize payment.');
+          alert('Failed to initialize payment. Check Razorpay API keys.');
           btn.disabled = false;
-          btn.innerText = 'Pay ₹99 & Get Instant Access';
+          btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
           return;
         }
 
@@ -133,7 +177,7 @@
           amount: orderData.amount,
           currency: 'INR',
           name: 'Art Explainer',
-          description: 'VIP Community Membership',
+          description: orderData.planLabel,
           order_id: orderData.orderId,
           handler: async function (response) {
             btn.innerText = 'Verifying Payment...';
@@ -144,7 +188,8 @@
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
-                name: name
+                name: name,
+                planId: currentPlanId
               })
             });
 
@@ -156,7 +201,7 @@
             } else {
               alert('Payment Verification Failed!');
               btn.disabled = false;
-              btn.innerText = 'Pay ₹99 & Get Instant Access';
+              btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
             }
           },
           prefill: { name: name },
@@ -165,15 +210,15 @@
 
         const rzp = new Razorpay(options);
         rzp.on('payment.failed', function () {
-          alert('Payment Cancelled');
+          alert('Payment Cancelled or Failed');
           btn.disabled = false;
-          btn.innerText = 'Pay ₹99 & Get Instant Access';
+          btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
         });
         rzp.open();
       } catch (err) {
         alert('Server unreachable');
         btn.disabled = false;
-        btn.innerText = 'Pay ₹99 & Get Instant Access';
+        btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
       }
     }
   </script>
