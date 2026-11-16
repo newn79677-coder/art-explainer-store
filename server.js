@@ -58,7 +58,7 @@ app.post('/telegram-webhook', async (req, res) => {
       const userId = chatMember.new_chat_member.user.id;
 
       const { data: sub } = await supabase
-        .from('subscriptions')
+        .from('telegram_subscriptions')
         .select('*')
         .eq('invite_link', usedLink)
         .eq('status', 'pending')
@@ -67,7 +67,7 @@ app.post('/telegram-webhook', async (req, res) => {
       if (sub) {
         const expiresAt = new Date(Date.now() + sub.plan_days * 24 * 60 * 60 * 1000).toISOString();
         await supabase
-          .from('subscriptions')
+          .from('telegram_subscriptions')
           .update({
             telegram_user_id: userId,
             expires_at: expiresAt,
@@ -132,7 +132,7 @@ app.post('/api/verify-payment', async (req, res) => {
     const inviteLink = await createOneTimeLink(`${name || 'User'} (${plan.label})`);
 
     const { error: dbError } = await supabase
-      .from('subscriptions')
+      .from('telegram_subscriptions')
       .insert([{
         invite_link: inviteLink,
         plan_days: plan.days,
@@ -155,7 +155,7 @@ async function checkExpiredMembers() {
   try {
     const now = new Date().toISOString();
     const { data: expiredSubs, error } = await supabase
-      .from('subscriptions')
+      .from('telegram_subscriptions')
       .select('*')
       .eq('status', 'active')
       .lte('expires_at', now);
@@ -176,7 +176,7 @@ async function checkExpiredMembers() {
         });
 
         await supabase
-          .from('subscriptions')
+          .from('telegram_subscriptions')
           .update({ status: 'expired' })
           .eq('id', sub.id);
 
