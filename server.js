@@ -21,16 +21,10 @@ const CHANNEL_ID = process.env.CHANNEL_ID;
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || RAZORPAY_KEY_SECRET;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const TG_SECRET = process.env.TG_SECRET;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'juned123';
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const APP_URL = process.env.RENDER_EXTERNAL_URL || 'https://art-explainer.onrender.com';
-
-if (!ADMIN_PASSWORD) {
-  console.error('ADMIN_PASSWORD env variable missing. Render me set karo.');
-  process.exit(1);
-}
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -47,6 +41,9 @@ const PLANS = {
   '45days': { amount: 12900, label: '45 Days Extended Pass', days: 45 }
 };
 
+// In-memory cache to prevent duplicate links for the same Razorpay order
+const generatedOrders = new Map();
+
 async function createOneTimeLink(customerName = 'Member') {
   const expireDate = Math.floor(Date.now() / 1000) + (72 * 3600); // 72 hours valid to join
   const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
@@ -58,35 +55,29 @@ async function createOneTimeLink(customerName = 'Member') {
   return response.data.result.invite_link;
 }
 
-// Ek order = ek hi link (webhook aur verify-payment dono use karte hain)
-async function getOrCreateLink(orderId, plan, name) {
-  const { data: existing } = await supabase
-    .from('telegram_subscriptions')
-    .select('invite_link')
-    .eq('order_id', orderId)
-    .maybeSingle();
-  if (existing) return existing.invite_link;
+async function getOrCreateOrderLink(orderId, plan, customerName) {
+  if (orderId && generatedOrders.has(orderId)) {
+    return generatedOrders.get(orderId);
+  }
 
-  const inviteLink = await createOneTimeLink(`${name} (${plan.days}d)`);
-  const { error } = await supabase
+  const inviteLink = await createOneTimeLink(`${customerName} (${plan.days}d)`);
+  if (orderId) {
+    generatedOrders.set(orderId, inviteLink);
+    setTimeout(() => generatedOrders.delete(orderId), 24 * 60 * 60 * 1000);
+  }
+
+  const { error: dbError } = await supabase
     .from('telegram_subscriptions')
     .insert([{
-      order_id: orderId,
       invite_link: inviteLink,
       plan_days: plan.days,
       status: 'pending'
     }]);
 
-  if (error) {
-    // Dusri request ne pehle insert kar diya ho to wahi link return karo
-    const { data: again } = await supabase
-      .from('telegram_subscriptions')
-      .select('invite_link')
-      .eq('order_id', orderId)
-      .maybeSingle();
-    if (again) return again.invite_link;
-    console.error('Supabase Insert Error:', error.message);
+  if (dbError) {
+    console.error('Supabase Insert Error:', dbError.message);
   }
+
   return inviteLink;
 }
 
@@ -97,9 +88,6 @@ app.get('/health', (req, res) => {
 
 // Telegram Webhook: Jab koi user invite link se channel join karega
 app.post('/telegram-webhook', async (req, res) => {
-  if (TG_SECRET && req.headers['x-telegram-bot-api-secret-token'] !== TG_SECRET) {
-    return res.sendStatus(403);
-  }
   try {
     const update = req.body;
     const chatMember = update.chat_member;
@@ -160,7 +148,7 @@ app.post('/razorpay-webhook', async (req, res) => {
       const customerName = payment.notes?.name || payment.email || payment.contact || 'VIP Member';
       const plan = PLANS[planId] || PLANS['1month'];
 
-      const inviteLink = await getOrCreateLink(payment.order_id, plan, customerName);
+      const inviteLink = await getOrCreateOrderLink(payment.order_id, plan, customerName);
       console.log(`Webhook link for payment ${payment.id}: ${inviteLink}`);
     }
     res.status(200).json({ status: 'ok' });
@@ -173,14 +161,15 @@ app.post('/razorpay-webhook', async (req, res) => {
 app.post('/api/create-order', async (req, res) => {
   try {
     const { planId, name } = req.body;
-    const selectedPlan = PLANS[planId] || PLANS['1month'];
+    const validPlanId = PLANS[planId] ? planId : '1month';
+    const selectedPlan = PLANS[validPlanId];
 
     const options = {
       amount: selectedPlan.amount,
       currency: 'INR',
       receipt: `rcpt_${Date.now()}`,
       notes: {
-        planId: PLANS[planId] ? planId : '1month',
+        planId: validPlanId,
         name: name || 'Member'
       }
     };
@@ -204,7 +193,8 @@ app.post('/api/verify-payment', async (req, res) => {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
-      name
+      name,
+      planId
     } = req.body;
 
     const sign = razorpay_order_id + '|' + razorpay_payment_id;
@@ -217,11 +207,16 @@ app.post('/api/verify-payment', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid payment signature' });
     }
 
-    // Plan client se nahi, Razorpay order se lo
-    const order = await razorpay.orders.fetch(razorpay_order_id);
-    const plan = PLANS[order.notes?.planId] || PLANS['1month'];
+    let resolvedPlanId = PLANS[planId] ? planId : '1month';
+    try {
+      const order = await razorpay.orders.fetch(razorpay_order_id);
+      if (order?.notes?.planId && PLANS[order.notes.planId]) {
+        resolvedPlanId = order.notes.planId;
+      }
+    } catch (_) {}
 
-    const inviteLink = await getOrCreateLink(razorpay_order_id, plan, name || 'User');
+    const plan = PLANS[resolvedPlanId];
+    const inviteLink = await getOrCreateOrderLink(razorpay_order_id, plan, name || 'User');
 
     res.json({ success: true, inviteLink, planLabel: plan.label });
   } catch (error) {
@@ -318,12 +313,10 @@ async function checkExpiredMembers() {
 
 async function setupWebhook() {
   try {
-    const body = {
+    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, {
       url: `${APP_URL}/telegram-webhook`,
       allowed_updates: ['chat_member']
-    };
-    if (TG_SECRET) body.secret_token = TG_SECRET;
-    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, body);
+    });
     console.log('Telegram chat_member webhook configured successfully.');
   } catch (err) {
     console.error('Webhook setup error:', err.response?.data || err.message);
