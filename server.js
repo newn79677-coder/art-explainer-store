@@ -42,8 +42,9 @@ const PLANS = {
 
 const generatedOrders = new Map();
 
+// 1-Time Link valid strictly for 5 minutes (300 seconds) to join
 async function createOneTimeLink(customerName = 'Member') {
-  const expireDate = Math.floor(Date.now() / 1000) + (72 * 3600);
+  const expireDate = Math.floor(Date.now() / 1000) + (5 * 60);
   const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
     chat_id: CHANNEL_ID,
     name: customerName.slice(0, 32),
@@ -51,6 +52,19 @@ async function createOneTimeLink(customerName = 'Member') {
     expire_date: expireDate
   });
   return response.data.result.invite_link;
+}
+
+// Immediately revoke link on Telegram servers after 1st join
+async function revokeInviteLink(inviteLink) {
+  try {
+    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/revokeChatInviteLink`, {
+      chat_id: CHANNEL_ID,
+      invite_link: inviteLink
+    });
+    console.log(`Permanently revoked used link: ${inviteLink}`);
+  } catch (err) {
+    console.error('Revoke Link Error:', err.response?.data || err.message);
+  }
 }
 
 async function getOrCreateOrderLink(orderId, plan, customerName) {
@@ -83,6 +97,7 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
+// Telegram Webhook: 1st user join hote hi link revoke karega aur plan expiry timer start karega
 app.post('/telegram-webhook', async (req, res) => {
   try {
     const update = req.body;
@@ -96,6 +111,9 @@ app.post('/telegram-webhook', async (req, res) => {
     ) {
       const usedLink = chatMember.invite_link.invite_link;
       const userId = chatMember.new_chat_member.user.id;
+
+      // Kill link immediately so nobody else can reuse it
+      await revokeInviteLink(usedLink);
 
       const { data: sub } = await supabase
         .from('telegram_subscriptions')
@@ -114,6 +132,18 @@ app.post('/telegram-webhook', async (req, res) => {
             status: 'active'
           })
           .eq('id', sub.id);
+        console.log(`User ${userId} active for ${sub.plan_days} days until ${expiresAt}`);
+      } else {
+        // Kick any 2nd person if they somehow slipped through
+        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/banChatMember`, {
+          chat_id: CHANNEL_ID,
+          user_id: userId
+        });
+        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/unbanChatMember`, {
+          chat_id: CHANNEL_ID,
+          user_id: userId,
+          only_if_banned: true
+        });
       }
     }
   } catch (err) {
@@ -217,7 +247,6 @@ app.post('/api/verify-payment', async (req, res) => {
   }
 });
 
-// Auto-Recovery Check Route: Agar alert ya redirect me interruption aaye to direct Razorpay se check karega
 app.post('/api/check-order', async (req, res) => {
   try {
     const { orderId, name } = req.body;
@@ -237,7 +266,6 @@ app.post('/api/check-order', async (req, res) => {
   }
 });
 
-// Admin API: 1-Click Link Generator & Pending List
 app.post('/api/admin/generate-link', async (req, res) => {
   try {
     const { password, days, label } = req.body;
@@ -283,6 +311,7 @@ app.post('/api/admin/pending', async (req, res) => {
   }
 });
 
+// Auto-Kick Checker: Har 5 minute me plan expiry check karke remove karega
 async function checkExpiredMembers() {
   try {
     const now = new Date().toISOString();
