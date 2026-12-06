@@ -8,7 +8,6 @@ const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
 
-// Raw body capture for Razorpay Webhook signature verification
 app.use(express.json({
   verify: (req, res, buf) => {
     req.rawBody = buf;
@@ -41,11 +40,10 @@ const PLANS = {
   '45days': { amount: 12900, label: '45 Days Extended Pass', days: 45 }
 };
 
-// In-memory cache to prevent duplicate links for the same Razorpay order
 const generatedOrders = new Map();
 
 async function createOneTimeLink(customerName = 'Member') {
-  const expireDate = Math.floor(Date.now() / 1000) + (72 * 3600); // 72 hours valid to join
+  const expireDate = Math.floor(Date.now() / 1000) + (72 * 3600);
   const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
     chat_id: CHANNEL_ID,
     name: customerName.slice(0, 32),
@@ -81,12 +79,10 @@ async function getOrCreateOrderLink(orderId, plan, customerName) {
   return inviteLink;
 }
 
-// Health check route for UptimeRobot
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
-// Telegram Webhook: Jab koi user invite link se channel join karega
 app.post('/telegram-webhook', async (req, res) => {
   try {
     const update = req.body;
@@ -118,8 +114,6 @@ app.post('/telegram-webhook', async (req, res) => {
             status: 'active'
           })
           .eq('id', sub.id);
-
-        console.log(`User ${userId} joined via ${usedLink}. Expires at: ${expiresAt}`);
       }
     }
   } catch (err) {
@@ -128,7 +122,6 @@ app.post('/telegram-webhook', async (req, res) => {
   res.sendStatus(200);
 });
 
-// Razorpay Server-to-Server Webhook (Backup if user closes browser before redirect)
 app.post('/razorpay-webhook', async (req, res) => {
   try {
     const signature = req.headers['x-razorpay-signature'];
@@ -148,8 +141,7 @@ app.post('/razorpay-webhook', async (req, res) => {
       const customerName = payment.notes?.name || payment.email || payment.contact || 'VIP Member';
       const plan = PLANS[planId] || PLANS['1month'];
 
-      const inviteLink = await getOrCreateOrderLink(payment.order_id, plan, customerName);
-      console.log(`Webhook link for payment ${payment.id}: ${inviteLink}`);
+      await getOrCreateOrderLink(payment.order_id, plan, customerName);
     }
     res.status(200).json({ status: 'ok' });
   } catch (err) {
@@ -225,6 +217,26 @@ app.post('/api/verify-payment', async (req, res) => {
   }
 });
 
+// Auto-Recovery Check Route: Agar alert ya redirect me interruption aaye to direct Razorpay se check karega
+app.post('/api/check-order', async (req, res) => {
+  try {
+    const { orderId, name } = req.body;
+    if (!orderId) return res.json({ success: false });
+
+    const payments = await razorpay.orders.fetchPayments(orderId);
+    const captured = payments.items?.find(p => p.status === 'captured');
+    if (!captured) return res.json({ success: false });
+
+    const order = await razorpay.orders.fetch(orderId);
+    const plan = PLANS[order.notes?.planId] || PLANS['1month'];
+    const inviteLink = await getOrCreateOrderLink(orderId, plan, name || 'User');
+
+    res.json({ success: true, inviteLink, planLabel: plan.label });
+  } catch (err) {
+    res.json({ success: false });
+  }
+});
+
 // Admin API: 1-Click Link Generator & Pending List
 app.post('/api/admin/generate-link', async (req, res) => {
   try {
@@ -271,7 +283,6 @@ app.post('/api/admin/pending', async (req, res) => {
   }
 });
 
-// Auto-Kick Checker: Har 5 minute me expired members ko channel se remove karega
 async function checkExpiredMembers() {
   try {
     const now = new Date().toISOString();
@@ -300,8 +311,6 @@ async function checkExpiredMembers() {
           .from('telegram_subscriptions')
           .update({ status: 'expired' })
           .eq('id', sub.id);
-
-        console.log(`Removed expired user ${sub.telegram_user_id}`);
       } catch (kickErr) {
         console.error(`Failed to remove user ${sub.telegram_user_id}:`, kickErr.response?.data || kickErr.message);
       }
