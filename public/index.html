@@ -9,12 +9,10 @@
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col justify-between min-h-screen p-4 font-sans">
 
-  <!-- In-App Browser Warning Banner (YouTube/Instagram) -->
   <div id="inAppWarning" class="hidden max-w-md w-full mx-auto mb-3 bg-amber-950/80 border border-amber-500/60 text-amber-200 px-4 py-3 rounded-xl text-xs leading-relaxed">
     <strong>⚠️ Tip for YouTube / Instagram Users:</strong> Payment ke baad agar "Join" button se Telegram direct na khule, toh neeche diye gaye <strong>Copy Link</strong> button se link copy karke seedha Telegram app me paste karein.
   </div>
 
-  <!-- Main Store Card -->
   <main class="max-w-md w-full mx-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl text-center">
     <div onclick="openAdminModal()" class="cursor-pointer w-16 h-16 bg-blue-600/20 text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold select-none" title="Art Explainer">
       ⚡
@@ -22,7 +20,6 @@
     <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
     <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
 
-    <!-- Saved Active Link Banner (If user refreshed page after paying) -->
     <div id="savedLinkBanner" class="hidden mt-4 p-3 bg-blue-950/50 border border-blue-700/60 rounded-xl text-left">
       <div class="flex justify-between items-center mb-1">
         <span class="text-[11px] font-semibold text-blue-300">✅ Your Recent Active Access Link:</span>
@@ -34,11 +31,9 @@
       </div>
     </div>
 
-    <!-- Plan Selector -->
     <div class="my-6 space-y-2.5 text-left">
       <label class="text-xs text-slate-400 block mb-1">Select Membership Plan</label>
 
-      <!-- Plan 1: ₹20 / 3 Days -->
       <div onclick="selectPlan('3days', 20)" id="card-3days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
         <div>
           <p class="font-semibold text-white text-sm">3 Days Starter Pass</p>
@@ -47,7 +42,6 @@
         <span class="text-lg font-bold text-slate-200">₹20</span>
       </div>
 
-      <!-- Plan 2: ₹59 / 14 Days -->
       <div onclick="selectPlan('14days', 59)" id="card-14days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
         <div>
           <p class="font-semibold text-white text-sm">14 Days Standard Pass</p>
@@ -56,7 +50,6 @@
         <span class="text-lg font-bold text-slate-200">₹59</span>
       </div>
 
-      <!-- Plan 3: ₹99 / 1 Month (Default Selected) -->
       <div onclick="selectPlan('1month', 99)" id="card-1month" class="plan-card cursor-pointer p-3.5 rounded-xl bg-blue-950/30 border-2 border-blue-500 transition flex justify-between items-center relative">
         <span class="absolute -top-2.5 right-3 bg-blue-600 text-[10px] font-bold px-2 py-0.5 rounded-full text-white">POPULAR</span>
         <div>
@@ -67,7 +60,6 @@
       </div>
     </div>
 
-    <!-- Customer Input -->
     <div class="space-y-3 mb-6 text-left">
       <div>
         <label class="text-xs text-slate-400 block mb-1">Full Name / Display Name</label>
@@ -79,7 +71,6 @@
       Pay ₹99 & Get Instant Access
     </button>
 
-    <!-- Invite Link Box with Copy Button & Instructions -->
     <div id="resultBox" class="mt-6 hidden p-4 bg-emerald-950/40 border border-emerald-700/70 rounded-xl text-center space-y-3">
       <p class="text-xs text-emerald-400 font-semibold">✅ Payment Verified! Your Private Access Link:</p>
       
@@ -87,7 +78,6 @@
         Join Official Channel 🚀
       </a>
 
-      <!-- Copyable Link Box -->
       <div class="bg-slate-950 border border-slate-700 rounded-lg p-2 flex items-center justify-between gap-2">
         <input id="inviteLinkText" type="text" readonly class="bg-transparent text-[11px] text-slate-300 w-full focus:outline-none select-all" />
         <button onclick="copyInviteLink(this)" class="shrink-0 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-1.5 rounded-md transition">
@@ -101,7 +91,6 @@
     </div>
   </main>
 
-  <!-- Mandatory Legal Footer -->
   <footer class="max-w-2xl w-full mx-auto mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-400 space-y-3">
     <div class="flex flex-wrap justify-center gap-4 text-slate-300 font-medium">
       <button onclick="openModal('about')" class="hover:text-blue-400">About Us</button>
@@ -115,7 +104,6 @@
     </p>
   </footer>
 
-  <!-- Policy Modal -->
   <div id="policyModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
     <div class="bg-slate-900 border border-slate-700 max-w-lg w-full rounded-2xl p-6 text-left relative max-h-[80vh] overflow-y-auto">
       <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
@@ -124,7 +112,6 @@
     </div>
   </div>
 
-  <!-- Admin Panel Modal (Tap ⚡ logo to open) -->
   <div id="adminModal" class="fixed inset-0 bg-black/85 hidden items-center justify-center p-4 z-50">
     <div class="bg-slate-900 border border-slate-700 max-w-md w-full rounded-2xl p-5 text-left relative max-h-[85vh] overflow-y-auto space-y-4">
       <div class="flex justify-between items-center">
@@ -161,14 +148,12 @@
     let currentPlanId = '1month';
     let currentPrice = 99;
 
-    // Detect YouTube / Instagram / Facebook in-app browser
     window.addEventListener('DOMContentLoaded', () => {
       const ua = navigator.userAgent || '';
       if (/Instagram|FBAN|FBAV|YouTube|wv/i.test(ua)) {
         document.getElementById('inAppWarning').classList.remove('hidden');
       }
 
-      // Restore link if user already paid on this device
       const lastLink = localStorage.getItem('art_last_link');
       if (lastLink) {
         document.getElementById('savedJoinBtn').href = lastLink;
@@ -312,10 +297,17 @@
         const orderData = await orderRes.json();
 
         if (!orderData.orderId) {
-          alert('Failed to initialize payment. Check Razorpay API keys.');
           btn.disabled = false;
           btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
           return;
+        }
+
+        function showSuccessLink(link) {
+          localStorage.setItem('art_last_link', link);
+          btn.classList.add('hidden');
+          document.getElementById('inviteLink').href = link;
+          document.getElementById('inviteLinkText').value = link;
+          document.getElementById('resultBox').classList.remove('hidden');
         }
 
         const options = {
@@ -341,21 +333,27 @@
 
             const verifyData = await verifyRes.json();
             if (verifyData.success) {
-              localStorage.setItem('art_last_link', verifyData.inviteLink);
-              btn.classList.add('hidden');
-              document.getElementById('inviteLink').href = verifyData.inviteLink;
-              document.getElementById('inviteLinkText').value = verifyData.inviteLink;
-              document.getElementById('resultBox').classList.remove('hidden');
+              showSuccessLink(verifyData.inviteLink);
             } else {
-              alert('Payment Verification Failed! Contact support with Payment ID: ' + response.razorpay_payment_id);
               btn.disabled = false;
               btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
             }
           },
           modal: {
-            ondismiss: function () {
-              btn.disabled = false;
-              btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
+            ondismiss: async function () {
+              btn.innerText = 'Checking Payment Status...';
+              const checkRes = await fetch('/api/check-order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ orderId: orderData.orderId, name: name })
+              });
+              const checkData = await checkRes.json();
+              if (checkData.success) {
+                showSuccessLink(checkData.inviteLink);
+              } else {
+                btn.disabled = false;
+                btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
+              }
             }
           },
           prefill: { name: name },
@@ -363,14 +361,8 @@
         };
 
         const rzp = new Razorpay(options);
-        rzp.on('payment.failed', function () {
-          alert('Payment Cancelled or Failed');
-          btn.disabled = false;
-          btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-        });
         rzp.open();
       } catch (err) {
-        alert('Server unreachable. Please try again.');
         btn.disabled = false;
         btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
       }
