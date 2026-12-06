@@ -21,10 +21,16 @@ const CHANNEL_ID = process.env.CHANNEL_ID;
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || RAZORPAY_KEY_SECRET;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'juned123';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+const TG_SECRET = process.env.TG_SECRET;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const APP_URL = process.env.RENDER_EXTERNAL_URL || 'https://art-explainer.onrender.com';
+
+if (!ADMIN_PASSWORD) {
+  console.error('ADMIN_PASSWORD env variable missing. Render me set karo.');
+  process.exit(1);
+}
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -52,13 +58,48 @@ async function createOneTimeLink(customerName = 'Member') {
   return response.data.result.invite_link;
 }
 
-// Health check route for UptimeRobot (Fast 200 OK without heavy DB load)
+// Ek order = ek hi link (webhook aur verify-payment dono use karte hain)
+async function getOrCreateLink(orderId, plan, name) {
+  const { data: existing } = await supabase
+    .from('telegram_subscriptions')
+    .select('invite_link')
+    .eq('order_id', orderId)
+    .maybeSingle();
+  if (existing) return existing.invite_link;
+
+  const inviteLink = await createOneTimeLink(`${name} (${plan.days}d)`);
+  const { error } = await supabase
+    .from('telegram_subscriptions')
+    .insert([{
+      order_id: orderId,
+      invite_link: inviteLink,
+      plan_days: plan.days,
+      status: 'pending'
+    }]);
+
+  if (error) {
+    // Dusri request ne pehle insert kar diya ho to wahi link return karo
+    const { data: again } = await supabase
+      .from('telegram_subscriptions')
+      .select('invite_link')
+      .eq('order_id', orderId)
+      .maybeSingle();
+    if (again) return again.invite_link;
+    console.error('Supabase Insert Error:', error.message);
+  }
+  return inviteLink;
+}
+
+// Health check route for UptimeRobot
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
 // Telegram Webhook: Jab koi user invite link se channel join karega
 app.post('/telegram-webhook', async (req, res) => {
+  if (TG_SECRET && req.headers['x-telegram-bot-api-secret-token'] !== TG_SECRET) {
+    return res.sendStatus(403);
+  }
   try {
     const update = req.body;
     const chatMember = update.chat_member;
@@ -119,14 +160,8 @@ app.post('/razorpay-webhook', async (req, res) => {
       const customerName = payment.notes?.name || payment.email || payment.contact || 'VIP Member';
       const plan = PLANS[planId] || PLANS['1month'];
 
-      // Generate link only if not already generated via frontend verify
-      const inviteLink = await createOneTimeLink(`${customerName} (${plan.days}d)`);
-      await supabase.from('telegram_subscriptions').insert([{
-        invite_link: inviteLink,
-        plan_days: plan.days,
-        status: 'pending'
-      }]);
-      console.log(`Webhook backup generated link for payment ${payment.id}: ${inviteLink}`);
+      const inviteLink = await getOrCreateLink(payment.order_id, plan, customerName);
+      console.log(`Webhook link for payment ${payment.id}: ${inviteLink}`);
     }
     res.status(200).json({ status: 'ok' });
   } catch (err) {
@@ -145,7 +180,7 @@ app.post('/api/create-order', async (req, res) => {
       currency: 'INR',
       receipt: `rcpt_${Date.now()}`,
       notes: {
-        planId: planId || '1month',
+        planId: PLANS[planId] ? planId : '1month',
         name: name || 'Member'
       }
     };
@@ -169,8 +204,7 @@ app.post('/api/verify-payment', async (req, res) => {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
-      name,
-      planId
+      name
     } = req.body;
 
     const sign = razorpay_order_id + '|' + razorpay_payment_id;
@@ -183,20 +217,11 @@ app.post('/api/verify-payment', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid payment signature' });
     }
 
-    const plan = PLANS[planId] || PLANS['1month'];
-    const inviteLink = await createOneTimeLink(`${name || 'User'} (${plan.days}d)`);
+    // Plan client se nahi, Razorpay order se lo
+    const order = await razorpay.orders.fetch(razorpay_order_id);
+    const plan = PLANS[order.notes?.planId] || PLANS['1month'];
 
-    const { error: dbError } = await supabase
-      .from('telegram_subscriptions')
-      .insert([{
-        invite_link: inviteLink,
-        plan_days: plan.days,
-        status: 'pending'
-      }]);
-
-    if (dbError) {
-      console.error('Supabase Insert Error:', dbError.message);
-    }
+    const inviteLink = await getOrCreateLink(razorpay_order_id, plan, name || 'User');
 
     res.json({ success: true, inviteLink, planLabel: plan.label });
   } catch (error) {
@@ -205,7 +230,7 @@ app.post('/api/verify-payment', async (req, res) => {
   }
 });
 
-// Admin API: 1-Click Link Generator & Pending List (No manual SQL needed!)
+// Admin API: 1-Click Link Generator & Pending List
 app.post('/api/admin/generate-link', async (req, res) => {
   try {
     const { password, days, label } = req.body;
@@ -293,10 +318,12 @@ async function checkExpiredMembers() {
 
 async function setupWebhook() {
   try {
-    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, {
+    const body = {
       url: `${APP_URL}/telegram-webhook`,
       allowed_updates: ['chat_member']
-    });
+    };
+    if (TG_SECRET) body.secret_token = TG_SECRET;
+    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, body);
     console.log('Telegram chat_member webhook configured successfully.');
   } catch (err) {
     console.error('Webhook setup error:', err.response?.data || err.message);
