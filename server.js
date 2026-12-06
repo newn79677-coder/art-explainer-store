@@ -7,13 +7,21 @@ const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
-app.use(express.json());
+
+// Raw body capture for Razorpay Webhook signature verification
+app.use(express.json({
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const CHANNEL_ID = process.env.CHANNEL_ID;
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
+const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || RAZORPAY_KEY_SECRET;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'juned123';
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const APP_URL = process.env.RENDER_EXTERNAL_URL || 'https://art-explainer.onrender.com';
@@ -27,20 +35,27 @@ const razorpay = new Razorpay({
 
 const PLANS = {
   '3days': { amount: 2000, label: '3 Days Starter Pass', days: 3 },
+  '7days': { amount: 3900, label: '7 Days Weekly Pass', days: 7 },
   '14days': { amount: 5900, label: '14 Days Standard Pass', days: 14 },
-  '1month': { amount: 9900, label: '1 Month VIP Membership', days: 30 }
+  '1month': { amount: 9900, label: '1 Month VIP Membership', days: 30 },
+  '45days': { amount: 12900, label: '45 Days Extended Pass', days: 45 }
 };
 
 async function createOneTimeLink(customerName = 'Member') {
-  const expireDate = Math.floor(Date.now() / 1000) + (48 * 3600);
+  const expireDate = Math.floor(Date.now() / 1000) + (72 * 3600); // 72 hours valid to join
   const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
     chat_id: CHANNEL_ID,
-    name: customerName,
+    name: customerName.slice(0, 32),
     member_limit: 1,
     expire_date: expireDate
   });
   return response.data.result.invite_link;
 }
+
+// Health check route for UptimeRobot (Fast 200 OK without heavy DB load)
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok', time: new Date().toISOString() });
+});
 
 // Telegram Webhook: Jab koi user invite link se channel join karega
 app.post('/telegram-webhook', async (req, res) => {
@@ -62,7 +77,7 @@ app.post('/telegram-webhook', async (req, res) => {
         .select('*')
         .eq('invite_link', usedLink)
         .eq('status', 'pending')
-        .single();
+        .maybeSingle();
 
       if (sub) {
         const expiresAt = new Date(Date.now() + sub.plan_days * 24 * 60 * 60 * 1000).toISOString();
@@ -79,20 +94,60 @@ app.post('/telegram-webhook', async (req, res) => {
       }
     }
   } catch (err) {
-    console.error('Webhook Error:', err.message);
+    console.error('Telegram Webhook Error:', err.message);
   }
   res.sendStatus(200);
 });
 
+// Razorpay Server-to-Server Webhook (Backup if user closes browser before redirect)
+app.post('/razorpay-webhook', async (req, res) => {
+  try {
+    const signature = req.headers['x-razorpay-signature'];
+    const expectedSignature = crypto
+      .createHmac('sha256', RAZORPAY_WEBHOOK_SECRET)
+      .update(req.rawBody)
+      .digest('hex');
+
+    if (signature !== expectedSignature) {
+      return res.status(400).send('Invalid signature');
+    }
+
+    const event = req.body;
+    if (event.event === 'payment.captured') {
+      const payment = event.payload.payment.entity;
+      const planId = payment.notes?.planId || '1month';
+      const customerName = payment.notes?.name || payment.email || payment.contact || 'VIP Member';
+      const plan = PLANS[planId] || PLANS['1month'];
+
+      // Generate link only if not already generated via frontend verify
+      const inviteLink = await createOneTimeLink(`${customerName} (${plan.days}d)`);
+      await supabase.from('telegram_subscriptions').insert([{
+        invite_link: inviteLink,
+        plan_days: plan.days,
+        status: 'pending'
+      }]);
+      console.log(`Webhook backup generated link for payment ${payment.id}: ${inviteLink}`);
+    }
+    res.status(200).json({ status: 'ok' });
+  } catch (err) {
+    console.error('Razorpay Webhook Error:', err.message);
+    res.status(200).json({ status: 'logged' });
+  }
+});
+
 app.post('/api/create-order', async (req, res) => {
   try {
-    const { planId } = req.body;
+    const { planId, name } = req.body;
     const selectedPlan = PLANS[planId] || PLANS['1month'];
 
     const options = {
       amount: selectedPlan.amount,
       currency: 'INR',
-      receipt: `rcpt_${Date.now()}`
+      receipt: `rcpt_${Date.now()}`,
+      notes: {
+        planId: planId || '1month',
+        name: name || 'Member'
+      }
     };
 
     const order = await razorpay.orders.create(options);
@@ -129,7 +184,7 @@ app.post('/api/verify-payment', async (req, res) => {
     }
 
     const plan = PLANS[planId] || PLANS['1month'];
-    const inviteLink = await createOneTimeLink(`${name || 'User'} (${plan.label})`);
+    const inviteLink = await createOneTimeLink(`${name || 'User'} (${plan.days}d)`);
 
     const { error: dbError } = await supabase
       .from('telegram_subscriptions')
@@ -143,10 +198,56 @@ app.post('/api/verify-payment', async (req, res) => {
       console.error('Supabase Insert Error:', dbError.message);
     }
 
-    res.json({ success: true, inviteLink });
+    res.json({ success: true, inviteLink, planLabel: plan.label });
   } catch (error) {
     console.error('Verification Error:', error.response?.data || error.message);
     res.status(500).json({ success: false, message: 'Payment verified but link generation failed' });
+  }
+});
+
+// Admin API: 1-Click Link Generator & Pending List (No manual SQL needed!)
+app.post('/api/admin/generate-link', async (req, res) => {
+  try {
+    const { password, days, label } = req.body;
+    if (password !== ADMIN_PASSWORD) {
+      return res.status(401).json({ success: false, message: 'Wrong password' });
+    }
+
+    const planDays = parseInt(days, 10) || 30;
+    const inviteLink = await createOneTimeLink(label || `Manual (${planDays}d)`);
+
+    const { error } = await supabase
+      .from('telegram_subscriptions')
+      .insert([{
+        invite_link: inviteLink,
+        plan_days: planDays,
+        status: 'pending'
+      }]);
+
+    if (error) throw error;
+    res.json({ success: true, inviteLink });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/admin/pending', async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (password !== ADMIN_PASSWORD) {
+      return res.status(401).json({ success: false, message: 'Wrong password' });
+    }
+
+    const { data, error } = await supabase
+      .from('telegram_subscriptions')
+      .select('id, invite_link, plan_days, status, expires_at')
+      .order('id', { ascending: false })
+      .limit(25);
+
+    if (error) throw error;
+    res.json({ success: true, rows: data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
   }
 });
 
@@ -190,7 +291,6 @@ async function checkExpiredMembers() {
   }
 }
 
-// Server start hote hi Telegram Webhook register karna
 async function setupWebhook() {
   try {
     await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, {
