@@ -42,9 +42,9 @@ const PLANS = {
 
 const generatedOrders = new Map();
 
-// 1-Time Link valid strictly for 5 minutes (300 seconds) to join
+// 1-Time Link valid strictly for 1 hour (60 * 60 seconds) to join
 async function createOneTimeLink(customerName = 'Member') {
-  const expireDate = Math.floor(Date.now() / 1000) + (5 * 60);
+  const expireDate = Math.floor(Date.now() / 1000) + (60 * 60);
   const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
     chat_id: CHANNEL_ID,
     name: customerName.slice(0, 32),
@@ -97,7 +97,7 @@ app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
-// Telegram Webhook: 1st user join hote hi link revoke karega aur plan expiry timer start karega
+// Telegram Webhook: Sirf hamare Supabase links ko track karega; Telegram Stars / Cosmofeed ko ignore karega
 app.post('/telegram-webhook', async (req, res) => {
   try {
     const update = req.body;
@@ -112,17 +112,23 @@ app.post('/telegram-webhook', async (req, res) => {
       const usedLink = chatMember.invite_link.invite_link;
       const userId = chatMember.new_chat_member.user.id;
 
-      // Kill link immediately so nobody else can reuse it
-      await revokeInviteLink(usedLink);
-
+      // Check karo ki kya yeh link hamari website/admin panel ne banaya hai
       const { data: sub } = await supabase
         .from('telegram_subscriptions')
         .select('*')
         .eq('invite_link', usedLink)
-        .eq('status', 'pending')
         .maybeSingle();
 
-      if (sub) {
+      // Agar link Supabase me nahi hai (Telegram Stars / Cosmofeed / Direct Link), toh kuch mat karo!
+      if (!sub) {
+        console.log(`External joiner ${userId} (Stars/Cosmofeed) allowed without interference.`);
+        return res.sendStatus(200);
+      }
+
+      // Sirf hamari website ke link ko 1st join par revoke karo
+      await revokeInviteLink(usedLink);
+
+      if (sub.status === 'pending') {
         const expiresAt = new Date(Date.now() + sub.plan_days * 24 * 60 * 60 * 1000).toISOString();
         await supabase
           .from('telegram_subscriptions')
@@ -134,7 +140,7 @@ app.post('/telegram-webhook', async (req, res) => {
           .eq('id', sub.id);
         console.log(`User ${userId} active for ${sub.plan_days} days until ${expiresAt}`);
       } else {
-        // Kick any 2nd person if they somehow slipped through
+        // Agar hamara hi link pehle se 'active' ya 'expired' ho chuka hai aur 2nd user ghusa, toh kick karo
         await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/banChatMember`, {
           chat_id: CHANNEL_ID,
           user_id: userId
@@ -144,6 +150,7 @@ app.post('/telegram-webhook', async (req, res) => {
           user_id: userId,
           only_if_banned: true
         });
+        console.log(`Blocked 2nd user ${userId} on already-used website link ${usedLink}`);
       }
     }
   } catch (err) {
@@ -311,7 +318,7 @@ app.post('/api/admin/pending', async (req, res) => {
   }
 });
 
-// Auto-Kick Checker: Har 5 minute me plan expiry check karke remove karega
+// Auto-Kick Checker: Har 5 minute me sirf hamare website wale expired members ko remove karega
 async function checkExpiredMembers() {
   try {
     const now = new Date().toISOString();
