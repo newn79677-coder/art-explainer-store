@@ -6,12 +6,17 @@
   <title>Art Explainer - Official VIP Digital Access</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <style>
+    [hidden] { display:none!important }
+    #telegramAction { display:grid;place-items:center;width:100%;min-height:60px;padding:12px;border-radius:12px;background:#047857;color:white;font-size:1.125rem;font-weight:700 }
+    #guide summary { cursor:pointer;min-height:44px;padding:12px 0;font-weight:600 }
+    #guide li { margin:.45rem 0 }
+    #payBtn[aria-busy="true"]::before { content:"";display:inline-block;width:1em;height:1em;margin-right:.6em;border:2px solid #ffffff66;border-top-color:white;border-radius:50%;vertical-align:-.12em;animation:spin .8s linear infinite }
+    @keyframes spin { to { transform:rotate(360deg) } }
+    @media(prefers-reduced-motion:reduce){#payBtn[aria-busy="true"]::before{animation:none}}
+  </style>
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col justify-between min-h-screen p-4 font-sans">
-
-  <div id="inAppWarning" class="hidden max-w-md w-full mx-auto mb-3 bg-amber-950/80 border border-amber-500/60 text-amber-200 px-4 py-3 rounded-xl text-xs leading-relaxed">
-    <strong>⚠️ Tip for YouTube / Instagram Users:</strong> Payment ke baad agar "Join" button se Telegram direct na khule, toh neeche diye gaye <strong>Copy Link</strong> button se link copy karke seedha Telegram app me paste karein.
-  </div>
 
   <main class="max-w-md w-full mx-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl text-center">
     <div onclick="openAdminModal()" class="cursor-pointer w-16 h-16 bg-blue-600/20 text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold select-none" title="Art Explainer">
@@ -20,6 +25,18 @@
     <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
     <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
 
+    <details id="guide" class="mt-4 text-left text-sm">
+      <summary><span aria-hidden="true">&#9432;</span> How to pay and join</summary>
+      <ol class="list-decimal pl-5">
+        <li>Select your pass and tap Pay. If prompted, tap Open payment options.</li>
+        <li>Choose an available payment method. For UPI, select your app and approve the payment there.</li>
+        <li>Return to this store in the same browser. Tap Check payment status if confirmation is pending.</li>
+        <li>Tap Join Telegram channel, then Start in the bot. Tap Request to Join and confirm in Telegram.</li>
+      </ol>
+      <p class="mt-3">If PhonePe or another app won’t open, use your browser menu to open this store in Chrome before paying, or copy the store address below. In Chrome, allow the app to open if prompted, or select another available payment method. If money was deducted, return to the original browser and check payment status.</p>
+      <a id="openChrome" hidden class="inline-block mr-4 py-3 underline">Open store in Chrome</a>
+      <button id="copyStore" type="button" class="underline py-3">Copy store address</button>
+    </details>
     <div class="my-6 space-y-2.5 text-left">
       <label class="text-xs text-slate-400 block mb-1">Select Membership Plan</label>
 
@@ -49,11 +66,18 @@
       </div>
     </div>
 
+    <section id="browserChoice" hidden class="mb-3 rounded-xl border border-blue-400 p-4 text-left" aria-labelledby="browserTitle">
+      <h2 id="browserTitle" class="font-bold">Pay with PhonePe or Paytm</h2>
+      <p class="my-2 text-sm">Vivo Browser may block payment apps. Open this plan in Chrome before paying. If the button does nothing, copy the link and paste it into Chrome. If money was already deducted, stay in this browser and check payment status.</p>
+      <a id="payChrome" class="block rounded-lg bg-blue-600 p-3 text-center font-bold">Continue in Chrome</a>
+      <button type="button" id="copyPlan" class="w-full py-3 underline">Copy plan link</button>
+      <button type="button" id="stayHere" class="w-full py-2 underline">Use another payment method here</button>
+    </section>
     <button id="payBtn" onclick="startCheckout(false)" class="w-full py-3 bg-blue-600 hover:bg-blue-500 font-semibold rounded-xl">Pay ₹99</button>
     <button id="connectBtn" onclick="startCheckout(true)" class="mt-3 text-sm underline">Connect Telegram first (optional)</button>
     <section id="receipt" aria-live="polite" class="mt-4 space-y-3 text-sm">
       <p id="checkoutMessage"></p>
-      <a id="telegramAction" hidden target="_blank" rel="noopener noreferrer" class="text-blue-300 underline"></a>
+      <a id="telegramAction" hidden class="text-blue-300 underline"></a>
       <button id="refreshOrder" hidden class="underline">Check payment status</button>
       <button id="newPurchase" hidden class="underline">Start another purchase</button>
     </section>
@@ -116,12 +140,49 @@
     let currentPlanId = '1month';
     let currentPrice = 99;
 
+    const vivo = /vivo[ _-]?browser/i.test(navigator.userAgent);
+    let stayInBrowser = false;
+    function planAddress() {
+      const url = new URL(location.pathname, location.origin);
+      url.searchParams.set('plan', currentPlanId);
+      return url;
+    }
+    function showBrowserChoice() {
+      const url = planAddress();
+      const box = document.getElementById('browserChoice');
+      document.getElementById('payChrome').href = 'intent://' + url.host + url.pathname + url.search + '#Intent;scheme=https;package=com.android.chrome;end';
+      box.hidden = false;
+      document.getElementById('payBtn').hidden = true;
+      document.getElementById('payChrome').focus();
+    }
+    document.getElementById('copyPlan').onclick = async function () {
+      const address = planAddress().href;
+      try { await navigator.clipboard.writeText(address); this.textContent = 'Plan link copied'; }
+      catch { window.prompt('Copy this link and paste it into Chrome', address); }
+    };
+    document.getElementById('stayHere').onclick = function () {
+      stayInBrowser = true;
+      document.getElementById('browserChoice').hidden = true;
+      document.getElementById('payBtn').hidden = false;
+      void startCheckout(false);
+    };
     window.addEventListener('DOMContentLoaded', () => {
       const ua = navigator.userAgent || '';
-      if (/Instagram|FBAN|FBAV|YouTube|wv/i.test(ua)) {
-        document.getElementById('inAppWarning').classList.remove('hidden');
+      if (/Android/i.test(ua) && location.protocol === 'https:') {
+        const link = document.getElementById('openChrome');
+        link.href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+        link.hidden = false;
+      }
+      if (/Instagram|FBAN|FBAV|YouTube|VivoBrowser|; wv/i.test(ua)) {
+        document.getElementById('guide').open = true;
       }
     });
+
+    document.getElementById('copyStore').onclick = async function () {
+      const address = location.origin + location.pathname;
+      try { await navigator.clipboard.writeText(address); this.textContent = 'Store address copied'; }
+      catch { window.prompt('Copy this store address', address); }
+    };
 
     function copyText(text, btn) {
       if (!text) return;
@@ -138,8 +199,11 @@
     }
 
     function selectPlan(planId, price) {
+      if (busy) return;
+      el('browserChoice').hidden = true;
       currentPlanId = planId;
       currentPrice = price;
+      launchReady = null;
       if (typeof restoreCheckout === "function") void restoreCheckout();
 
       document.querySelectorAll('.plan-card').forEach(card => {
@@ -155,6 +219,11 @@
       }
     }
 
+    document.querySelectorAll('.plan-card').forEach(card => card.addEventListener('click', event => {
+      if (event.isTrusted && !busy && (!vivo || stayInBrowser) && !localStorage.getItem(keyFor(currentPlanId))) {
+        void prepare(currentPlanId).catch(() => {});
+      }
+    }));
     const policies = {
       about: {
         title: "About Us",
@@ -277,7 +346,7 @@
       el('connectBtn').hidden = state.connected;
       if (state.paid) {
         message('Payment confirmed. Open Telegram with the account you want to use and tap Start. Keep this personal link private.');
-        action('Join Telegram', state.url);
+        action('Join Telegram channel', state.url);
         el('payBtn').hidden = el('connectBtn').hidden = true;
         el('newPurchase').hidden = !state.connected;
       } else if (state.processing || localStorage.getItem(keyFor(currentPlanId) + ':confirming')) {
@@ -312,36 +381,91 @@
         el('refreshOrder').hidden = false;
       }
     }
+    const preparations = new Map();
+    let launchReady;
+    function prepare(plan) {
+      if (!preparations.has(plan)) {
+        const request = postCheckout('prepare-order', {planId: plan}).then(order => {
+          localStorage.setItem(keyFor(plan), order.token);
+          return order;
+        }).catch(error => { preparations.delete(plan); throw error; });
+        preparations.set(plan, request);
+      }
+      return preparations.get(plan);
+    }
+    function launch(plan, order) {
+      if (typeof Razorpay !== 'function') throw new Error('Payment options could not load. Open the guide for browser help.');
+      const checkout = new Razorpay({
+        key: order.keyId, order_id: order.orderId, amount: order.amount, currency: 'INR', name: 'Art Explainer',
+        handler: () => { localStorage.setItem(keyFor(plan) + ':confirming', '1'); attempts = 0; void restoreCheckout(); },
+        modal: { ondismiss: () => void restoreCheckout() }
+      });
+      launchReady = null;
+      preparations.delete(plan);
+      el('payBtn').textContent = 'Pay ₹' + currentPrice;
+      checkout.open();
+    }
     async function startCheckout(optional) {
       if (busy) return;
+      if (!optional && vivo && !stayInBrowser && !localStorage.getItem(keyFor(currentPlanId))) {
+        showBrowserChoice();
+        return;
+      }
       clearTimeout(poll);
       busy = true;
+      const pay = el('payBtn');
+      pay.disabled = true;
+      el('connectBtn').disabled = true;
+      if (!optional) {
+        pay.setAttribute('aria-busy', 'true');
+        pay.textContent = 'Loading payment options…';
+      }
       const plan = currentPlanId;
       const seq = ++generation;
       try {
-        let token = localStorage.getItem(keyFor(plan));
-        if (!token) {
-          const created = await postCheckout('connect', { planId: plan });
-          token = created.token;
-          localStorage.setItem(keyFor(plan), token);
-        }
         localStorage.setItem('art-last-plan', plan);
-        const state = await postCheckout('checkout-status', { token });
-        if (seq !== generation) return;
-        renderStatus(state, optional);
-        if (state.paid || state.processing || optional || localStorage.getItem(keyFor(plan) + ':confirming')) return;
-        const order = await postCheckout('checkout-order', { token });
+        if (!optional && launchReady?.plan === plan) {
+          launch(plan, launchReady.order);
+          return;
+        }
+        message(optional ? 'Preparing Telegram connection…' : 'Preparing payment options…');
+        let token = localStorage.getItem(keyFor(plan));
+        let order;
+        if ((!token && !optional) || preparations.has(plan)) {
+          order = await prepare(plan);
+          token = order.token;
+        }
+        if (!order || optional) {
+          if (!token) {
+            const created = await postCheckout('connect', { planId: plan });
+            token = created.token;
+            localStorage.setItem(keyFor(plan), token);
+          }
+          const state = await postCheckout('checkout-status', { token });
+          if (seq !== generation) return;
+          renderStatus(state, optional);
+          if (state.paid || state.processing || optional || localStorage.getItem(keyFor(plan) + ':confirming')) return;
+          if (vivo && !stayInBrowser) { showBrowserChoice(); return; }
+          order = await postCheckout('checkout-order', { token });
+        }
         if (seq !== generation) return;
         if (order.paid) return await restoreCheckout();
-        new Razorpay({
-          key: order.keyId, order_id: order.orderId, amount: order.amount, currency: 'INR', name: 'Art Explainer',
-          handler: () => { localStorage.setItem(keyFor(plan) + ':confirming', '1'); attempts = 0; message('Checking your payment…'); void restoreCheckout(); },
-          modal: { ondismiss: () => void restoreCheckout() }
-        }).open();
+        if (navigator.userActivation && !navigator.userActivation.isActive) {
+          launchReady = {plan, order};
+          el('payBtn').textContent = 'Open payment options';
+          message('Your order is ready. Tap Open payment options to continue.');
+        } else {
+          message('');
+          launch(plan, order);
+        }
       } catch (error) {
         if (seq === generation) message(error.message || 'Could not reach checkout. Check payment status before retrying.');
       } finally {
         busy = false;
+        pay.disabled = false;
+        el('connectBtn').disabled = false;
+        pay.removeAttribute('aria-busy');
+        pay.textContent = launchReady?.plan === currentPlanId ? 'Open payment options' : 'Pay ₹' + currentPrice + ' & Get Instant Access';
       }
     }
     el('refreshOrder').onclick = restoreCheckout;
@@ -358,7 +482,8 @@
         localStorage.setItem('art-last-plan', old.plan);
       }
       localStorage.removeItem(checkoutKey);
-      const plan = localStorage.getItem('art-last-plan');
+      const requested = new URLSearchParams(location.search).get('plan');
+      const plan = ['3days','14days','1month'].includes(requested) ? requested : localStorage.getItem('art-last-plan');
       const card = document.getElementById('card-' + plan);
       if (card) card.click();
       else void restoreCheckout();
