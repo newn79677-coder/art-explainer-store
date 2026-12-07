@@ -14,14 +14,20 @@
     #payBtn[aria-busy="true"]::before { content:"";display:inline-block;width:1em;height:1em;margin-right:.6em;border:2px solid #ffffff66;border-top-color:white;border-radius:50%;vertical-align:-.12em;animation:spin .8s linear infinite }
     @keyframes spin { to { transform:rotate(360deg) } }
     @media(prefers-reduced-motion:reduce){#payBtn[aria-busy="true"]::before{animation:none}}
+    body {background:radial-gradient(ellipse at 15% 0%,#203148 0,transparent 48%),#09101c;color:#f3f4f6;font-family:Inter,system-ui,sans-serif}
+    main {background:linear-gradient(155deg,#1a293b,#101925 70%);border:1px solid #39485c;box-shadow:0 22px 70px #02061080}
+    .brand-mark {width:54px;height:54px;margin:0 auto 12px;border:1px solid #b79862;border-radius:17px;background:#2d2b28;color:#ffda90;font-size:31px}
+    main h1 {font-family:Georgia,serif;letter-spacing:-.035em;font-size:2rem}
+    .plan-card {min-height:72px}
+    #guide {border-block:1px solid #364458}
+    #payBtn {background:linear-gradient(100deg,#f4d89d,#e5b86e);color:#231c11;min-height:48px}
+    button:focus-visible,a:focus-visible,summary:focus-visible {outline:3px solid #f4cd85;outline-offset:3px}
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 flex flex-col justify-between min-h-screen p-4 font-sans">
 
   <main class="max-w-md w-full mx-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl text-center">
-    <div onclick="openAdminModal()" class="cursor-pointer w-16 h-16 bg-blue-600/20 text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold select-none" title="Art Explainer">
-      ⚡
-    </div>
+    <button type="button" onclick="openAdminModal()" class="brand-mark" aria-label="Art Explainer">&#9889;&#xfe0e;</button>
     <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
     <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
 
@@ -112,7 +118,6 @@
       </div>
 
       <input id="adminPass" type="password" placeholder="Admin Password" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
-      <input id="adminLabel" type="text" placeholder="Customer Name (optional)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
 
       <div class="grid grid-cols-4 gap-2">
         <button onclick="adminCreateLink(3)" class="bg-blue-600 hover:bg-blue-500 py-2 rounded-lg text-xs font-bold">+ 3 Days</button>
@@ -121,6 +126,12 @@
         <button onclick="adminCreateLink(45)" class="bg-purple-600 hover:bg-purple-500 py-2 rounded-lg text-xs font-bold">+ 45 Days</button>
       </div>
 
+      <form onsubmit="event.preventDefault(); adminCreateLink(Number(this.elements.days.value))" class="flex items-end gap-2">
+        <label class="flex-1 text-sm">Custom pass length (days)
+          <input name="days" type="number" required min="1" step="1" class="block w-full bg-slate-950 border border-slate-700 rounded-lg p-2">
+        </label>
+        <button class="bg-blue-600 rounded-lg p-2 font-semibold">Generate free link</button>
+      </form>
       <div id="adminGeneratedBox" class="hidden p-3 bg-slate-950 border border-emerald-700 rounded-lg space-y-2">
         <p class="text-[11px] text-emerald-400 font-semibold">Generated (Valid for 1 hour • 1 Join):</p>
         <div class="flex gap-2">
@@ -271,11 +282,10 @@
 
     async function adminCreateLink(days) {
       const password = document.getElementById('adminPass').value;
-      const label = document.getElementById('adminLabel').value;
       const res = await fetch('/api/admin/generate-link', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, days, label })
+        body: JSON.stringify({ password, days })
       });
       const data = await res.json();
       if (data.success) {
@@ -344,7 +354,18 @@
     function renderStatus(state, optional = false) {
       resetReceipt();
       el('connectBtn').hidden = state.connected;
-      if (state.paid) {
+      if (state.paid && (state.expired || Date.parse(state.expiresAt) <= Date.now())) {
+        message('This pass has expired. Start another purchase to renew.');
+        el('payBtn').hidden = el('connectBtn').hidden = true;
+        el('newPurchase').hidden = false;
+      } else if (state.paid) {
+        if (state.expiresAt) {
+          const seq = generation;
+          clearTimeout(poll);
+          poll = setTimeout(() => {
+            if (seq === generation) renderStatus(state);
+          }, Math.min(2147483647, Math.max(1, Date.parse(state.expiresAt) - Date.now())));
+        }
         message('Payment confirmed. Open Telegram with the account you want to use and tap Start. Keep this personal link private.');
         action('Join Telegram channel', state.url);
         el('payBtn').hidden = el('connectBtn').hidden = true;
