@@ -3,354 +3,293 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Art Explainer - Official VIP Digital Access</title>
+  <title>Art Explainer — Premium Telegram Access</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; }
+    .plan-card.selected { border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.2); }
+    .spinner { border: 3px solid rgba(255,255,255,.3); border-top-color: #fff; border-radius: 50%; width: 20px; height: 20px; animation: spin 0.8s linear infinite; display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 flex flex-col justify-between min-h-screen p-4 font-sans">
+<body class="bg-gradient-to-br from-indigo-50 to-purple-50 min-h-screen">
 
-  <div id="inAppWarning" class="hidden max-w-md w-full mx-auto mb-3 bg-amber-950/80 border border-amber-500/60 text-amber-200 px-4 py-3 rounded-xl text-xs leading-relaxed">
-    <strong>⚠️ Tip for YouTube / Instagram Users:</strong> Payment ke baad agar "Join" button se Telegram direct na khule, toh neeche diye gaye <strong>Copy Link</strong> button se link copy karke seedha Telegram app me paste karein.
-  </div>
-
-  <main class="max-w-md w-full mx-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl text-center">
-    <div onclick="openAdminModal()" class="cursor-pointer w-16 h-16 bg-blue-600/20 text-blue-400 rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold select-none" title="Art Explainer">
-      ⚡
+  <!-- Header -->
+  <header class="bg-white/80 backdrop-blur sticky top-0 z-40 border-b">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+      <h1 class="text-xl font-bold text-indigo-700">🎨 Art Explainer</h1>
+      <button id="adminBtn" class="text-2xl hover:scale-110 transition" title="Admin">⚡</button>
     </div>
-    <h1 class="text-2xl font-bold tracking-tight">Art Explainer Official</h1>
-    <p class="text-slate-400 text-sm mt-1">Exclusive Web Novel Audio-Video Recaps & Early Digital Content Membership.</p>
+  </header>
 
-    <div class="my-6 space-y-2.5 text-left">
-      <label class="text-xs text-slate-400 block mb-1">Select Membership Plan</label>
+  <main class="max-w-5xl mx-auto px-4 py-8">
 
-      <div onclick="selectPlan('3days', 20)" id="card-3days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
-        <div>
-          <p class="font-semibold text-white text-sm">3 Days Starter Pass</p>
-          <p class="text-[11px] text-slate-400">Instant private Telegram access for 3 days</p>
-        </div>
-        <span class="text-lg font-bold text-slate-200">₹20</span>
-      </div>
+    <!-- Hero -->
+    <section class="text-center mb-8">
+      <h2 class="text-3xl md:text-4xl font-extrabold text-gray-800 mb-2">Unlock Premium Art Insights</h2>
+      <p class="text-gray-600">Join our private Telegram channel — instant access, no waiting.</p>
+    </section>
 
-      <div onclick="selectPlan('14days', 59)" id="card-14days" class="plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center">
-        <div>
-          <p class="font-semibold text-white text-sm">14 Days Standard Pass</p>
-          <p class="text-[11px] text-slate-400">2 weeks early recaps & ad-free archive</p>
-        </div>
-        <span class="text-lg font-bold text-slate-200">₹59</span>
-      </div>
+    <!-- Plans -->
+    <section id="plansSection" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8"></section>
 
-      <div onclick="selectPlan('1month', 99)" id="card-1month" class="plan-card cursor-pointer p-3.5 rounded-xl bg-blue-950/30 border-2 border-blue-500 transition flex justify-between items-center relative">
-        <span class="absolute -top-2.5 right-3 bg-blue-600 text-[10px] font-bold px-2 py-0.5 rounded-full text-white">POPULAR</span>
-        <div>
-          <p class="font-semibold text-white text-sm">1 Month VIP Membership</p>
-          <p class="text-[11px] text-slate-300">Full 30 days access + high-quality audio files</p>
-        </div>
-        <span class="text-lg font-bold text-blue-400">₹99</span>
-      </div>
-    </div>
+    <!-- Form -->
+    <section class="bg-white rounded-2xl shadow-lg p-6 max-w-md mx-auto">
+      <label class="block text-sm font-medium text-gray-700 mb-1">Your Name</label>
+      <input id="buyerName" type="text" placeholder="e.g. Rahul"
+        class="w-full px-4 py-2.5 border rounded-lg focus:ring-2 focus:ring-indigo-400 outline-none mb-4" />
+      <button id="payBtn" disabled
+        class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white font-semibold py-3 rounded-lg transition flex items-center justify-center gap-2">
+        <span id="payBtnText">Select a plan first</span>
+      </button>
+      <p class="text-xs text-gray-500 text-center mt-3">🔒 Secure payment via Razorpay</p>
+    </section>
 
-    <div class="space-y-3 mb-6 text-left">
-      <div>
-        <label class="text-xs text-slate-400 block mb-1">Full Name / Display Name</label>
-        <input id="userName" type="text" placeholder="Enter your name" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white" />
-      </div>
-    </div>
-
-    <button id="payBtn" onclick="initiatePayment()" class="w-full py-3 bg-blue-600 hover:bg-blue-500 transition font-semibold rounded-xl text-sm shadow-lg shadow-blue-600/30">
-      Pay ₹99 & Get Instant Access
-    </button>
-
-    <div id="resultBox" class="mt-6 hidden p-4 bg-emerald-950/40 border border-emerald-700/70 rounded-xl text-center space-y-3">
-      <p class="text-xs text-emerald-400 font-semibold">✅ Payment Verified! Join Within 1 Hour:</p>
-      
-      <a id="inviteLink" href="#" class="block w-full bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-3 rounded-lg text-sm font-bold transition shadow-lg shadow-emerald-600/20">
-        Join Official Channel 🚀
-      </a>
-
-      <div class="bg-slate-950 border border-slate-700 rounded-lg p-2 flex items-center justify-between gap-2">
-        <input id="inviteLinkText" type="text" readonly class="bg-transparent text-[11px] text-slate-300 w-full focus:outline-none select-all" />
-        <button onclick="copyInviteLink(this)" class="shrink-0 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-1.5 rounded-md transition">
-          Copy Link 📋
-        </button>
-      </div>
-
-      <p class="text-[11px] text-amber-300/90 leading-snug">
-        ⏳ <strong>Valid for 1 hour • 1-user single link.</strong> Button se Telegram na khule toh <strong>Copy Link</strong> dabakar seedha Telegram app me paste karein.
-      </p>
-    </div>
   </main>
 
-  <footer class="max-w-2xl w-full mx-auto mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-400 space-y-3">
-    <div class="flex flex-wrap justify-center gap-4 text-slate-300 font-medium">
-      <button onclick="openModal('about')" class="hover:text-blue-400">About Us</button>
-      <button onclick="openModal('terms')" class="hover:text-blue-400">Terms & Conditions</button>
-      <button onclick="openModal('privacy')" class="hover:text-blue-400">Privacy Policy</button>
-      <button onclick="openModal('refund')" class="hover:text-blue-400">Refund Policy</button>
-      <button onclick="openModal('contact')" class="hover:text-blue-400">Contact Us</button>
-    </div>
-    <p class="text-[11px] text-slate-500">
-      Operated by <strong class="text-slate-300">Juned (Art Explainer Digital Media)</strong> • India
-    </p>
-  </footer>
-
-  <div id="policyModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
-    <div class="bg-slate-900 border border-slate-700 max-w-lg w-full rounded-2xl p-6 text-left relative max-h-[80vh] overflow-y-auto">
-      <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
-      <h2 id="modalTitle" class="text-lg font-bold text-white mb-3"></h2>
-      <div id="modalBody" class="text-xs text-slate-300 space-y-2 leading-relaxed"></div>
+  <!-- Success Modal -->
+  <div id="successModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center">
+      <div class="text-5xl mb-3">🎉</div>
+      <h3 class="text-xl font-bold text-gray-800 mb-1">Payment Successful!</h3>
+      <p class="text-sm text-gray-600 mb-4">Tap below to join the channel. Link is single-use and expires in 2 hours.</p>
+      <a id="joinBtn" href="#" target="_blank"
+        class="block w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg mb-2">
+        🚀 Join Telegram Channel
+      </a>
+      <button id="copyBtn"
+        class="w-full border-2 border-indigo-600 text-indigo-600 hover:bg-indigo-50 font-semibold py-2.5 rounded-lg mb-2">
+        📋 Copy Link
+      </button>
+      <button id="closeModal"
+        class="w-full text-gray-500 text-sm hover:text-gray-700 py-1">Close</button>
     </div>
   </div>
 
-  <div id="adminModal" class="fixed inset-0 bg-black/85 hidden items-center justify-center p-4 z-50">
-    <div class="bg-slate-900 border border-slate-700 max-w-md w-full rounded-2xl p-5 text-left relative max-h-[85vh] overflow-y-auto space-y-4">
-      <div class="flex justify-between items-center">
-        <h2 class="text-base font-bold text-white">⚡ Admin Link Generator (1-Hour Expiry)</h2>
-        <button onclick="closeAdminModal()" class="text-slate-400 hover:text-white font-bold">✕</button>
+  <!-- Admin Modal -->
+  <div id="adminModal" class="fixed inset-0 bg-black/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-xl font-bold text-gray-800">⚡ Admin Panel</h3>
+        <button id="closeAdmin" class="text-gray-400 hover:text-gray-700 text-2xl">×</button>
       </div>
 
-      <input id="adminPass" type="password" placeholder="Admin Password" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
-      <input id="adminLabel" type="text" placeholder="Customer Name (optional)" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
-
-      <div class="grid grid-cols-4 gap-2">
-        <button onclick="adminCreateLink(3)" class="bg-blue-600 hover:bg-blue-500 py-2 rounded-lg text-xs font-bold">+ 3 Days</button>
-        <button onclick="adminCreateLink(14)" class="bg-blue-600 hover:bg-blue-500 py-2 rounded-lg text-xs font-bold">+ 14 Days</button>
-        <button onclick="adminCreateLink(30)" class="bg-emerald-600 hover:bg-emerald-500 py-2 rounded-lg text-xs font-bold">+ 30 Days</button>
-        <button onclick="adminCreateLink(45)" class="bg-purple-600 hover:bg-purple-500 py-2 rounded-lg text-xs font-bold">+ 45 Days</button>
+      <div id="adminLogin">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+        <input id="adminPwd" type="password"
+          class="w-full px-4 py-2 border rounded-lg mb-3 outline-none focus:ring-2 focus:ring-indigo-400" />
+        <button id="adminLoginBtn"
+          class="w-full bg-indigo-600 text-white font-semibold py-2.5 rounded-lg">Unlock</button>
       </div>
 
-      <div id="adminGeneratedBox" class="hidden p-3 bg-slate-950 border border-emerald-700 rounded-lg space-y-2">
-        <p class="text-[11px] text-emerald-400 font-semibold">Generated (Valid for 1 hour • 1 Join):</p>
-        <div class="flex gap-2">
-          <input id="adminNewLink" type="text" readonly class="bg-slate-900 text-xs text-white px-2 py-1.5 rounded w-full" />
-          <button onclick="copyText(document.getElementById('adminNewLink').value, this)" class="bg-emerald-600 px-3 py-1.5 rounded text-xs font-bold shrink-0">Copy</button>
+      <div id="adminPanel" class="hidden">
+        <div class="flex gap-2 mb-4">
+          <select id="adminDays" class="flex-1 px-3 py-2 border rounded-lg">
+            <option value="3">3 Days</option>
+            <option value="14">14 Days</option>
+            <option value="30">30 Days</option>
+            <option value="45">45 Days</option>
+          </select>
+          <button id="genLinkBtn"
+            class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-4 py-2 rounded-lg">
+            Generate
+          </button>
+          <button id="refreshListBtn"
+            class="bg-gray-600 hover:bg-gray-700 text-white font-semibold px-4 py-2 rounded-lg">
+            Refresh
+          </button>
         </div>
+        <div id="adminLinkBox" class="hidden mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-sm">
+          <div class="font-semibold text-emerald-800 mb-1">New Link:</div>
+          <div id="adminLinkText" class="break-all text-emerald-700"></div>
+        </div>
+        <div id="adminTable" class="text-sm"></div>
       </div>
-
-      <button onclick="loadRecentLinks()" class="w-full bg-slate-800 hover:bg-slate-700 py-2 rounded-lg text-xs font-semibold text-slate-200">
-        Show Recent Links (Pending / Active)
-      </button>
-      <div id="adminRowsList" class="space-y-2 text-[11px]"></div>
     </div>
   </div>
 
   <script>
-    let currentPlanId = '1month';
-    let currentPrice = 99;
+    // ============================================================
+    // STATE
+    // ============================================================
+    const plans = {
+      '3days':  { amount: 2000,  label: '3 Days Starter', days: 3,  display: '₹20' },
+      '7days':  { amount: 3900,  label: '7 Days Weekly',  days: 7,  display: '₹39' },
+      '14days': { amount: 5900,  label: '14 Days Standard', days: 14, display: '₹59' },
+      '1month': { amount: 9900,  label: '1 Month VIP',     days: 30, display: '₹99' },
+      '45days': { amount: 12900, label: '45 Days Extended', days: 45, display: '₹129' }
+    };
+    let selectedPlan = null;
+    let currentOrderId = null;
+    let adminPwd = '';
 
-    window.addEventListener('DOMContentLoaded', () => {
-      const ua = navigator.userAgent || '';
-      if (/Instagram|FBAN|FBAV|YouTube|wv/i.test(ua)) {
-        document.getElementById('inAppWarning').classList.remove('hidden');
-      }
+    // ============================================================
+    // RENDER PLANS
+    // ============================================================
+    const plansEl = document.getElementById('plansSection');
+    Object.entries(plans).forEach(([id, p]) => {
+      const card = document.createElement('div');
+      card.className = 'plan-card bg-white rounded-2xl p-5 border-2 border-gray-200 cursor-pointer hover:shadow-lg transition text-center';
+      card.dataset.plan = id;
+      card.innerHTML = `
+        <div class="text-3xl font-extrabold text-indigo-600 mb-1">${p.display}</div>
+        <div class="font-semibold text-gray-800 mb-1">${p.label}</div>
+        <div class="text-xs text-gray-500">${p.days} days access</div>
+      `;
+      card.onclick = () => selectPlan(id);
+      plansEl.appendChild(card);
     });
 
-    function copyText(text, btn) {
-      if (!text) return;
-      navigator.clipboard.writeText(text).then(() => {
-        const orig = btn.innerText;
-        btn.innerText = 'Copied! ✅';
-        setTimeout(() => { btn.innerText = orig; }, 2000);
-      });
+    function selectPlan(id) {
+      selectedPlan = id;
+      document.querySelectorAll('.plan-card').forEach(c => c.classList.remove('selected'));
+      document.querySelector(`[data-plan="${id}"]`).classList.add('selected');
+      const btn = document.getElementById('payBtn');
+      btn.disabled = false;
+      document.getElementById('payBtnText').textContent =
+        `Pay ${plans[id].display} for ${plans[id].label}`;
     }
 
-    function copyInviteLink(btn) {
-      const val = document.getElementById('inviteLinkText').value;
-      copyText(val, btn);
-    }
-
-    function selectPlan(planId, price) {
-      currentPlanId = planId;
-      currentPrice = price;
-
-      document.querySelectorAll('.plan-card').forEach(card => {
-        card.className = 'plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center relative';
-      });
-
-      const activeCard = document.getElementById('card-' + planId);
-      activeCard.className = 'plan-card cursor-pointer p-3.5 rounded-xl bg-blue-950/30 border-2 border-blue-500 transition flex justify-between items-center relative';
+    // ============================================================
+    // PAYMENT FLOW
+    // ============================================================
+    document.getElementById('payBtn').onclick = async () => {
+      if (!selectedPlan) return;
+      const name = document.getElementById('buyerName').value.trim();
+      if (!name) return alert('Please enter your name');
 
       const btn = document.getElementById('payBtn');
-      if (!btn.disabled) {
-        btn.innerText = `Pay ₹${price} & Get Instant Access`;
-      }
-    }
-
-    const policies = {
-      about: {
-        title: "About Us",
-        body: "<p><strong>Art Explainer</strong> is an independent digital media and educational entertainment platform operated by Juned. We provide curated audio-visual story summaries, web novel explanations, and exclusive community discussions for literature and anime enthusiasts.</p>"
-      },
-      terms: {
-        title: "Terms & Conditions",
-        body: "<p>1. By purchasing a membership pass (3 Days, 14 Days, or 1 Month) on Art Explainer, you gain temporary digital access to our private Telegram community.</p><p>2. Each invite link generated is strictly for single-user personal access and expires in 1 hour if unused. Sharing or reselling access links is prohibited and will result in immediate removal without refund.</p><p>3. Content provided inside the community is for personal entertainment only.</p>"
-      },
-      privacy: {
-        title: "Privacy Policy",
-        body: "<p>We respect your privacy. We collect minimal details (such as your name and payment transaction ID) solely to verify your subscription and generate your automated access link. All payments are securely processed via Razorpay. We never sell or share your personal data with third parties.</p>"
-      },
-      refund: {
-        title: "Refund & Cancellation Policy",
-        body: "<p><strong>Digital Access Policy:</strong> Since our service provides instant digital access to private content immediately upon payment verification, we generally do not offer refunds once the invite link has been generated and claimed.</p><p><strong>Failed Transactions:</strong> If money is deducted from your account and access is not granted due to a technical error, please contact us within 48 hours with your payment ID. Verified failed orders will be refunded to the original payment method within 5–7 business days.</p>"
-      },
-      contact: {
-        title: "Contact Us",
-        body: "<p>For support, billing queries, or access issues, reach out to us:</p><p><strong>Business Name:</strong> Art Explainer (Prop: Juned)</p><p><strong>Email:</strong> newn79677@gmail.com</p><p><strong>Support Hours:</strong> Monday – Saturday, 10:00 AM – 6:00 PM IST</p>"
-      }
-    };
-
-    function openModal(type) {
-      document.getElementById('modalTitle').innerText = policies[type].title;
-      document.getElementById('modalBody').innerHTML = policies[type].body;
-      document.getElementById('policyModal').classList.remove('hidden');
-      document.getElementById('policyModal').classList.add('flex');
-    }
-
-    function closeModal() {
-      document.getElementById('policyModal').classList.add('hidden');
-      document.getElementById('policyModal').classList.remove('flex');
-    }
-
-    function openAdminModal() {
-      document.getElementById('adminModal').classList.remove('hidden');
-      document.getElementById('adminModal').classList.add('flex');
-    }
-
-    function closeAdminModal() {
-      document.getElementById('adminModal').classList.add('hidden');
-      document.getElementById('adminModal').classList.remove('flex');
-    }
-
-    async function adminCreateLink(days) {
-      const password = document.getElementById('adminPass').value;
-      const label = document.getElementById('adminLabel').value;
-      const res = await fetch('/api/admin/generate-link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, days, label })
-      });
-      const data = await res.json();
-      if (data.success) {
-        document.getElementById('adminNewLink').value = data.inviteLink;
-        document.getElementById('adminGeneratedBox').classList.remove('hidden');
-      } else {
-        alert(data.message || 'Error generating link');
-      }
-    }
-
-    async function loadRecentLinks() {
-      const password = document.getElementById('adminPass').value;
-      const res = await fetch('/api/admin/pending', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password })
-      });
-      const data = await res.json();
-      if (!data.success) return alert(data.message || 'Wrong password');
-
-      const box = document.getElementById('adminRowsList');
-      box.innerHTML = data.rows.map(r => `
-        <div class="p-2 bg-slate-950 border border-slate-800 rounded-lg flex justify-between items-center gap-2">
-          <div class="truncate">
-            <span class="font-bold ${r.status === 'pending' ? 'text-amber-400' : 'text-emerald-400'}">[${r.status.toUpperCase()}]</span>
-            <span class="text-slate-300">${r.plan_days}d</span>
-            <p class="text-[10px] text-slate-400 truncate">${r.invite_link}</p>
-          </div>
-          <button onclick="copyText('${r.invite_link}', this)" class="bg-slate-800 px-2 py-1 rounded text-[10px] shrink-0">Copy</button>
-        </div>
-      `).join('');
-    }
-
-    async function initiatePayment() {
-      const name = document.getElementById('userName').value.trim() || 'Member';
-      const btn = document.getElementById('payBtn');
-      btn.innerText = 'Opening Checkout...';
       btn.disabled = true;
+      document.getElementById('payBtnText').innerHTML = '<span class="spinner"></span> Creating order…';
 
       try {
         const orderRes = await fetch('/api/create-order', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ planId: currentPlanId, name: name })
+          body: JSON.stringify({ planId: selectedPlan, name })
         });
-        const orderData = await orderRes.json();
+        const order = await orderRes.json();
+        if (!orderRes.ok) throw new Error(order.error || 'Order failed');
 
-        if (!orderData.orderId) {
-          btn.disabled = false;
-          btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-          return;
-        }
+        currentOrderId = order.orderId;
+        openRazorpay(order, name);
+      } catch (err) {
+        alert('Error: ' + err.message);
+        btn.disabled = false;
+        document.getElementById('payBtnText').textContent = 'Try again';
+      }
+    };
 
-        function showSuccessLink(link) {
-          btn.classList.add('hidden');
-          const inviteCode = link.split('+')[1] || link.split('joinchat/')[1];
-          const appDeepLink = inviteCode ? `tg://join?invite=${inviteCode}` : link;
-
-          document.getElementById('inviteLink').href = appDeepLink;
-          document.getElementById('inviteLinkText').value = link;
-          document.getElementById('resultBox').classList.remove('hidden');
-
-          setTimeout(() => {
-            window.location.href = appDeepLink;
-          }, 500);
-        }
-
-        const options = {
-          key: orderData.keyId,
-          amount: orderData.amount,
-          currency: 'INR',
-          name: 'Art Explainer',
-          description: orderData.planLabel,
-          order_id: orderData.orderId,
-          handler: async function (response) {
-            btn.innerText = 'Verifying Payment... Please Wait';
-            const verifyRes = await fetch('/api/verify-payment', {
+    function openRazorpay(order, buyerName) {
+      const rzp = new Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Art Explainer',
+        description: order.planLabel,
+        order_id: order.orderId,
+        prefill: { name: buyerName },
+        theme: { color: '#6366f1' },
+        handler: async (response) => {
+          try {
+            const res = await fetch('/api/verify-payment', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                name: name,
-                planId: currentPlanId
-              })
+              body: JSON.stringify(response)
             });
-
-            const verifyData = await verifyRes.json();
-            if (verifyData.success) {
-              showSuccessLink(verifyData.inviteLink);
-            } else {
-              btn.disabled = false;
-              btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-            }
-          },
-          modal: {
-            ondismiss: async function () {
-              btn.innerText = 'Checking Payment Status...';
-              const checkRes = await fetch('/api/check-order', {
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Verification failed');
+            showSuccess(data.invite_link, data.plan_days);
+          } catch (err) {
+            alert('Payment captured, but link delivery failed. Contact support with order: ' + currentOrderId);
+            console.error(err);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            // Modal closed — check if payment still captured
+            if (!currentOrderId) return;
+            try {
+              const res = await fetch('/api/check-order', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ orderId: orderData.orderId, name: name })
+                body: JSON.stringify({ orderId: currentOrderId })
               });
-              const checkData = await checkRes.json();
-              if (checkData.success) {
-                showSuccessLink(checkData.inviteLink);
-              } else {
-                btn.disabled = false;
-                btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
+              if (res.ok) {
+                const data = await res.json();
+                showSuccess(data.invite_link, data.plan_days);
               }
-            }
-          },
-          prefill: { name: name },
-          theme: { color: '#2563eb' }
-        };
-
-        const rzp = new Razorpay(options);
-        rzp.open();
-      } catch (err) {
-        btn.disabled = false;
-        btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-      }
+            } catch (e) { /* silent */ }
+          }
+        }
+      });
+      rzp.open();
+      const btn = document.getElementById('payBtn');
+      btn.disabled = false;
+      document.getElementById('payBtnText').textContent = 'Retry payment';
     }
-  </script>
-</body>
-</html>
+
+    // ============================================================
+    // SUCCESS MODAL
+    // ============================================================
+    function showSuccess(inviteLink, planDays) {
+      const code = inviteLink.replace(/^https?:\/\/t\.me\//i, '').replace(/^\+/, '');
+      const tgDeep = 'tg://join?invite=' + code;
+
+      const joinBtn = document.getElementById('joinBtn');
+      joinBtn.href = tgDeep;
+      // Fallback after 2s if deep link didn't work
+      joinBtn.onclick = () => {
+        setTimeout(() => {
+          if (!document.hidden) window.open(inviteLink, '_blank');
+        }, 800);
+      };
+
+      document.getElementById('copyBtn').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(inviteLink);
+          document.getElementById('copyBtn').textContent = '✅ Copied!';
+          setTimeout(() => {
+            document.getElementById('copyBtn').textContent = '📋 Copy Link';
+          }, 2000);
+        } catch {
+          prompt('Copy this link:', inviteLink);
+        }
+      };
+
+      document.getElementById('successModal').classList.remove('hidden');
+      document.getElementById('successModal').classList.add('flex');
+    }
+
+    document.getElementById('closeModal').onclick = () => {
+      document.getElementById('successModal').classList.add('hidden');
+      document.getElementById('successModal').classList.remove('flex');
+    };
+
+    // ============================================================
+    // ADMIN PANEL
+    // ============================================================
+    document.getElementById('adminBtn').onclick = () => {
+      document.getElementById('adminModal').classList.remove('hidden');
+      document.getElementById('adminModal').classList.add('flex');
+    };
+    document.getElementById('closeAdmin').onclick = () => {
+      document.getElementById('adminModal').classList.add('hidden');
+      document.getElementById('adminModal').classList.remove('flex');
+    };
+
+    document.getElementById('adminLoginBtn').onclick = () => {
+      adminPwd = document.getElementById('adminPwd').value;
+      if (!adminPwd) return;
+      document.getElementById('adminLogin').classList.add('hidden');
+      document.getElementById('adminPanel').classList.remove('hidden');
+      loadAdminTable();
+    };
+
+    document.getElementById('genLinkBtn').onclick = async () => {
+      const days = document.getElementById('adminDays').value;
+      try {
+        const res = await fetch('/api/admin/generate-link', {
+          method: 'POST',
+          headers: { 'Content
