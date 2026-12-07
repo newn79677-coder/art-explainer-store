@@ -179,11 +179,11 @@ app.post('/api/admin/expiry-preview', async (req, res) => {
 });
 
 async function setupWebhook() {
-  if (!process.env.TELEGRAM_WEBHOOK_SECRET) return;
+  if (!store.telegramSecret) return;
   try {
     await telegram('setWebhook', {
       url: `${APP_URL}/telegram-webhook`,
-      secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
+      secret_token: store.telegramSecret,
       allowed_updates: ['message', 'chat_member', 'chat_join_request']
     });
     console.log('Telegram chat_member webhook configured successfully.');
@@ -194,7 +194,7 @@ async function setupWebhook() {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, async () => {
-  console.log(`Server running at http://localhost:${PORT}`);
+  console.log(`Server listening on port ${PORT}`);
   await setupWebhook();
   void store.deliver();
   setInterval(store.deliver, 15000);

@@ -14,15 +14,24 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   const channel = process.env.CHANNEL_ID;
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  const telegramSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  const username = process.env.STORE_BOT_USERNAME?.replace(/^@/, '');
-  const enabled = () => webhookSecret && telegramSecret && /^[a-zA-Z0-9_]+$/.test(username || '');
+  const telegramSecret = process.env.TELEGRAM_WEBHOOK_SECRET || (process.env.BOT_TOKEN &&
+    crypto.createHmac('sha256', process.env.BOT_TOKEN).update('art-store-telegram-webhook-v1').digest('hex'));
+  let username = process.env.STORE_BOT_USERNAME?.trim().replace(/^@/, '');
+  async function botName() {
+    if (!username) username = (await telegram('getMe', {})).username;
+    if (!/^[a-zA-Z0-9_]+$/.test(username || '')) throw new Error('Invalid bot username');
+    return username;
+  }
   const api = (route, handler) => app.post(route, async (req, res) => {
     try {
       await handler(req, res);
     } catch (error) {
       console.error(route, error.code || error.response?.status || 'operation failed');
-      res.status(503).json({ error: 'Temporarily unavailable. Check My Access before paying again.' });
+      const reason = ['PGRST205', '42P01'].includes(error.code)
+        ? 'Checkout database setup is incomplete. The store owner must run store.sql in Supabase.'
+        : error.code === '42501' ? 'Checkout database access is unavailable. The store owner must check the server database key and permissions.'
+        : 'The store could not complete this request. If you already paid, check payment status.';
+      res.status(503).json({ error: reason });
     }
   });
 
@@ -107,12 +116,13 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
   }
 
   api('/api/connect', async (req, res) => {
-    if (!enabled()) return res.status(503).json({ error: 'Checkout setup is incomplete.' });
+    if (!telegramSecret || !channel) return res.status(503).json({ error: 'Telegram delivery is not configured for this store.' });
+    await botName();
     const plan = Object.hasOwn(plans, req.body.planId) && plans[req.body.planId];
     if (!plan) return res.status(400).json({ error: 'Select a valid plan.' });
     const row = { token: random(), start_code: random(), plan_days: plan.days, amount: plan.amount };
     await read(table().insert(row));
-    res.json({ token: row.token, url: `https://t.me/${username}?start=${row.start_code}` });
+    res.json({ token: row.token, url: `https://t.me/${await botName()}?start=${row.start_code}` });
   });
 
   api('/api/checkout-status', async (req, res) => {
@@ -129,13 +139,13 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     res.set('Cache-Control', 'no-store');
     res.json({
       connected: Boolean(row.telegram_id), paid, processing, ordered: Boolean(row.order_id),
-      url: `https://t.me/${username}?start=${row.start_code}`
+      url: `https://t.me/${await botName()}?start=${row.start_code}`
     });
   });
 
   api('/api/checkout-order', async (req, res) => {
     const row = await one('token', req.body.token || '');
-    if (!enabled() || !row) return res.sendStatus(403);
+    if (!row) return res.sendStatus(403);
     if (row.payment_id) return res.json({ paid: true });
     if (!row.order_id) {
       const order = await razorpay.orders.create({ amount: row.amount, currency: 'INR', receipt: row.token });
@@ -201,7 +211,7 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
 
   let delivering = false;
   async function deliver() {
-    if (!enabled() || delivering) return;
+    if (!telegramSecret || !channel || delivering) return;
     delivering = true;
     try {
       const queue = await read(table().select('*').not('payment_id', 'is', null)
@@ -221,5 +231,5 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     }
   }
 
-  return { handleTelegram, deliver };
+  return { handleTelegram, deliver, telegramSecret };
 };
