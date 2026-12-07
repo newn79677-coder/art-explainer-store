@@ -77,34 +77,43 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
       }
     }
     const pending = purchases.find(row => row.payment_id && !row.expires_at);
-    if (pending && !(await isMember(buyer))) {
-      await reply(buyer, 'Payment received. Tap below to request access. Your plan starts when you join.', await invite(pending));
-      return;
-    }
-    if (pending) await activate(buyer);
+    const member = await isMember(buyer);
+    if (pending && member) await activate(buyer);
     const [latest, legacy] = await Promise.all([
-      read(table().select('expires_at').eq('telegram_id', buyer).not('expires_at', 'is', null)
-        .order('expires_at', { ascending: false }).limit(1).maybeSingle()),
-      read(supabase.from('telegram_subscriptions').select('expires_at').eq('telegram_user_id', buyer)
+      read(table().select('*').eq('telegram_id', buyer).not('payment_id', 'is', null)
+        .not('expires_at', 'is', null).order('expires_at', { ascending: false }).limit(1).maybeSingle()),
+      read(supabase.from('telegram_subscriptions').select('*').eq('telegram_user_id', buyer)
         .eq('status', 'active').not('expires_at', 'is', null).order('expires_at', { ascending: false }).limit(1).maybeSingle())
     ]);
-    const until = Math.max(Date.parse(latest?.expires_at) || 0, Date.parse(legacy?.expires_at) || 0);
+    const newerEnd = Date.parse(latest?.expires_at) || 0;
+    const olderEnd = Date.parse(legacy?.expires_at) || 0;
+    const until = Math.max(newerEnd, olderEnd);
+    const formatDate = time => new Intl.DateTimeFormat('en-IN', {
+      dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Kolkata'
+    }).format(time) + ' IST';
     if (until > Date.now()) {
-      if (!(await isMember(buyer))) {
-        const active = purchases.find(row => Date.parse(row.expires_at) > Date.now());
-        if (active) {
-          await reply(buyer, 'Your plan is active. Use this button to rejoin with your existing expiry.', await invite(active));
-          return;
-        }
-      }
       const mins = Math.ceil((until - Date.now()) / 60000);
-      const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(until);
-      await reply(buyer, `${welcome}Your plan expires on ${date} IST.\nTime left: ${Math.floor(mins / 1440)} days, ${Math.floor(mins % 1440 / 60)} hours, ${mins % 60} minutes.`);
-    } else {
-      await reply(buyer, until ? 'Your Render plan has expired.' : purchases.some(row => row.order_id)
-        ? 'No captured payment found yet. If you just paid, check again shortly.'
-        : 'No active Render plan found. For an older payment, contact store support with your Razorpay receipt.');
+      const status = welcome + 'Your plan is active until ' + formatDate(until) + '.\nTime left: ' +
+        Math.floor(mins / 1440) + ' days, ' + Math.floor(mins % 1440 / 60) + ' hours, ' + mins % 60 + ' minutes.';
+      if (member) return reply(buyer, status);
+      const url = newerEnd >= olderEnd ? await invite(latest) : await legacyInvite(legacy);
+      return reply(buyer, status + '\nTap below to rejoin with this Telegram account.', url);
     }
+    if (pending) return reply(buyer, 'Payment received. Request access to start your plan.', await invite(pending));
+    await reply(buyer, until ? 'Your plan expired on ' + formatDate(until) + '.' : purchases.some(row => row.order_id)
+      ? 'No captured payment found yet. If you just paid, check again shortly.'
+      : 'No active plan found for this Telegram account.');
+  }
+
+  async function legacyInvite(row) {
+    if (row.rejoin_invite) return row.rejoin_invite;
+    const created = await telegram('createChatInviteLink', {
+      chat_id: channel, creates_join_request: true
+    });
+    const subscriptions = () => supabase.from('telegram_subscriptions');
+    const saved = await read(subscriptions().update({ rejoin_invite: created.invite_link })
+      .eq('id', row.id).is('rejoin_invite', null).select().maybeSingle());
+    return (saved || await read(subscriptions().select('rejoin_invite').eq('id', row.id).single())).rejoin_invite;
   }
 
   async function recordPayment(payment) {
@@ -114,6 +123,22 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     await read(table().update({ payment_id: payment.id }).eq('token', row.token).is('payment_id', null));
     return true;
   }
+
+  // Prepare a new guest order in one request. Only return it once its receipt is durable.
+  api('/api/prepare-order', async (req, res) => {
+    const plan = Object.hasOwn(plans, req.body.planId) && plans[req.body.planId];
+    if (!plan) return res.status(400).json({ error: 'Select a valid plan.' });
+    if (!telegramSecret || !channel) return res.status(503).json({ error: 'Telegram delivery is unavailable.' });
+    const token = random();
+    const [order] = await Promise.all([
+      razorpay.orders.create({ amount: plan.amount, currency: 'INR', receipt: token }),
+      botName()
+    ]);
+    await read(table().insert({ token, start_code: random(), order_id: order.id,
+      plan_days: plan.days, amount: plan.amount }));
+    res.set('Cache-Control', 'no-store');
+    res.json({ token, orderId: order.id, amount: plan.amount, keyId: process.env.RAZORPAY_KEY_ID });
+  });
 
   api('/api/connect', async (req, res) => {
     if (!telegramSecret || !channel) return res.status(503).json({ error: 'Telegram delivery is not configured for this store.' });
@@ -191,16 +216,25 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
       }
       const request = update.chat_join_request;
       if (request && String(request.chat.id) === String(channel) && request.invite_link?.invite_link) {
-        const row = await one('invite', request.invite_link.invite_link);
-        if (row && String(row.telegram_id) === String(request.from.id) && row.payment_id &&
-          (!row.expires_at || Date.parse(row.expires_at) > Date.now())) {
-          if (!(await isMember(request.from.id))) {
-            await telegram('approveChatJoinRequest', { chat_id: channel, user_id: request.from.id });
-          }
-          await activate(request.from.id);
-          await access(request.from.id, false,
-            `Congratulations! Your ${row.plan_days}-day ART Explainer pass is active. Tap Check Balance anytime.\n`);
+        const url = request.invite_link.invite_link;
+        const row = await one('invite', url);
+        const legacy = row ? null : await read(supabase.from('telegram_subscriptions')
+          .select('*').eq('rejoin_invite', url).maybeSingle());
+        if (!row && !legacy) return next();
+        const buyer = request.from.id;
+        const eligible = row
+          ? String(row.telegram_id) === String(buyer) && row.payment_id &&
+            (!row.expires_at || Date.parse(row.expires_at) > Date.now())
+          : String(legacy.telegram_user_id) === String(buyer) && legacy.status === 'active' &&
+            Date.parse(legacy.expires_at) > Date.now();
+        const target = { chat_id: channel, user_id: buyer };
+        if (!eligible) {
+          await telegram('declineChatJoinRequest', target);
+          return res.sendStatus(200);
         }
+        if (!(await isMember(buyer))) await telegram('approveChatJoinRequest', target);
+        if (row && !row.expires_at) await activate(buyer);
+        await access(buyer, false);
         return res.sendStatus(200);
       }
       return next();

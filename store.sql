@@ -39,3 +39,8 @@ end;
 $$;
 revoke execute on function public.activate_store_orders(bigint) from public, anon, authenticated;
 grant execute on function public.activate_store_orders(bigint) to service_role;
+
+-- Keep account-bound rejoin requests separate from original single-use invites.
+alter table public.telegram_subscriptions add column if not exists rejoin_invite text;
+create unique index if not exists telegram_subscriptions_rejoin_invite_idx
+  on public.telegram_subscriptions (rejoin_invite) where rejoin_invite is not null;
