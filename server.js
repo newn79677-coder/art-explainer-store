@@ -46,18 +46,6 @@ async function telegram(method, body) {
 
 const store = registerStore(app, { supabase, razorpay, plans: PLANS, telegram });
 
-// 1-Time Link valid strictly for 1 hour (60 * 60 seconds) to join
-async function createOneTimeLink(customerName = 'Member') {
-  const expireDate = Math.floor(Date.now() / 1000) + (60 * 60);
-  const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/createChatInviteLink`, {
-    chat_id: CHANNEL_ID,
-    name: customerName.slice(0, 32),
-    member_limit: 1,
-    expire_date: expireDate
-  });
-  return response.data.result.invite_link;
-}
-
 // Immediately revoke link on Telegram servers after 1st join
 async function revokeInviteLink(inviteLink) {
   try {
@@ -122,23 +110,17 @@ app.post('/telegram-webhook', store.handleTelegram, async (req, res) => {
 
 app.post('/api/admin/generate-link', async (req, res) => {
   try {
-    const { password, days, label } = req.body;
+    const { password, days } = req.body;
     if (!ADMIN_PASSWORD || password !== ADMIN_PASSWORD) {
       return res.status(401).json({ success: false, message: 'Wrong password' });
     }
 
-    const planDays = parseInt(days, 10) || 30;
-    const inviteLink = await createOneTimeLink(label || `Manual (${planDays}d)`);
-
-    const { error } = await supabase
-      .from('telegram_subscriptions')
-      .insert([{
-        invite_link: inviteLink,
-        plan_days: planDays,
-        status: 'pending'
-      }]);
-
-    if (error) throw error;
+    const planDays = Number(days);
+    if (!Number.isSafeInteger(planDays) || planDays < 1 || planDays > 2147483647 ||
+        !Number.isFinite(new Date(Date.now() + planDays * 86400000).getTime())) {
+      return res.status(400).json({ success: false, message: 'Enter a positive whole number of days within the supported date range.' });
+    }
+    const inviteLink = await store.createOwnerPass(planDays);
     res.json({ success: true, inviteLink });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

@@ -44,3 +44,9 @@ grant execute on function public.activate_store_orders(bigint) to service_role;
 alter table public.telegram_subscriptions add column if not exists rejoin_invite text;
 create unique index if not exists telegram_subscriptions_rejoin_invite_idx
   on public.telegram_subscriptions (rejoin_invite) where rejoin_invite is not null;
+
+alter table public.telegram_subscriptions
+  add column if not exists owner_claim_code text,
+  add column if not exists owner_claim_until timestamptz;
+create unique index if not exists telegram_subscriptions_owner_claim_idx
+  on public.telegram_subscriptions(owner_claim_code) where owner_claim_code is not null;

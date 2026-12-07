@@ -22,6 +22,34 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     if (!/^[a-zA-Z0-9_]+$/.test(username || '')) throw new Error('Invalid bot username');
     return username;
   }
+  async function createOwnerPass(days) {
+    const code = random();
+    const url = 'https://t.me/' + await botName() + '?start=gift_' + code;
+    await read(supabase.from('telegram_subscriptions').insert({
+      invite_link: url, plan_days: days, status: 'pending', owner_claim_code: code,
+      owner_claim_until: new Date(Date.now() + 3600000).toISOString()
+    }));
+    return url;
+  }
+  async function activateGift(row, buyer, time) {
+    await read(supabase.from('telegram_subscriptions').update({
+      status: 'active', expires_at: new Date(time + row.plan_days * 86400000).toISOString()
+    }).eq('id', row.id).eq('telegram_user_id', buyer).eq('status', 'pending'));
+  }
+  async function claimGift(code, buyer) {
+    const gifts = () => supabase.from('telegram_subscriptions');
+    await read(gifts().update({ telegram_user_id: buyer }).eq('owner_claim_code', code)
+      .eq('status', 'pending').is('telegram_user_id', null).gt('owner_claim_until', new Date().toISOString()));
+    const row = await read(gifts().select('*').eq('owner_claim_code', code).maybeSingle());
+    if (!row || String(row.telegram_user_id) !== String(buyer))
+      return reply(buyer, 'This pass link has expired or has already been claimed. Contact the store owner.');
+    if (row.status === 'pending') {
+      if (!(await isMember(buyer))) return reply(buyer, 'Your ' + row.plan_days +
+        '-day pass is ready. Request to join using this Telegram account.', await legacyInvite(row));
+      await activateGift(row, buyer, Date.now());
+    }
+    return access(buyer, false);
+  }
   const api = (route, handler) => app.post(route, async (req, res) => {
     try {
       await handler(req, res);
@@ -78,6 +106,11 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     }
     const pending = purchases.find(row => row.payment_id && !row.expires_at);
     const member = await isMember(buyer);
+    const gift = await read(supabase.from('telegram_subscriptions').select('*')
+      .eq('telegram_user_id', buyer).eq('status', 'pending').not('owner_claim_code', 'is', null)
+      .order('id', { ascending: true }).limit(1).maybeSingle());
+    if (gift && !member) return reply(buyer, 'Your owner pass is ready. Request to join with this account.', await legacyInvite(gift));
+    if (gift && member) await activateGift(gift, buyer, Date.now());
     if (pending && member) await activate(buyer);
     const [latest, legacy] = await Promise.all([
       read(table().select('*').eq('telegram_id', buyer).not('payment_id', 'is', null)
@@ -163,6 +196,7 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     }
     res.set('Cache-Control', 'no-store');
     res.json({
+      expiresAt: row.expires_at || null, expired: Date.parse(row.expires_at) <= Date.now(),
       connected: Boolean(row.telegram_id), paid, processing, ordered: Boolean(row.order_id),
       url: `https://t.me/${await botName()}?start=${row.start_code}`
     });
@@ -199,7 +233,10 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
       if (message?.chat.type === 'private' && message.from && typeof message.text === 'string') {
         const buyer = message.from.id;
         const code = message.text.match(/^\/start ([\w-]{32})$/)?.[1];
-        if (code) {
+        const gift = message.text.match(/^\/start gift_([\w-]{32})$/)?.[1];
+        if (gift) {
+          await claimGift(gift, buyer);
+        } else if (code) {
           await read(table().update({ telegram_id: buyer }).eq('start_code', code).is('telegram_id', null));
           const linked = await one('start_code', code);
           if (!linked || String(linked.telegram_id) !== String(buyer)) {
@@ -225,14 +262,15 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
         const eligible = row
           ? String(row.telegram_id) === String(buyer) && row.payment_id &&
             (!row.expires_at || Date.parse(row.expires_at) > Date.now())
-          : String(legacy.telegram_user_id) === String(buyer) && legacy.status === 'active' &&
-            Date.parse(legacy.expires_at) > Date.now();
+          : String(legacy.telegram_user_id) === String(buyer) && ((legacy.status === 'active' &&
+            Date.parse(legacy.expires_at) > Date.now()) || (legacy.owner_claim_code && legacy.status === 'pending'));
         const target = { chat_id: channel, user_id: buyer };
         if (!eligible) {
           await telegram('declineChatJoinRequest', target);
           return res.sendStatus(200);
         }
         if (!(await isMember(buyer))) await telegram('approveChatJoinRequest', target);
+        if (legacy?.owner_claim_code && legacy.status === 'pending') await activateGift(legacy, buyer, Date.now());
         if (row && !row.expires_at) await activate(buyer);
         await access(buyer, false);
         return res.sendStatus(200);
@@ -265,5 +303,5 @@ module.exports = function registerStore(app, { supabase, razorpay, plans, telegr
     }
   }
 
-  return { handleTelegram, deliver, telegramSecret };
+  return { handleTelegram, deliver, telegramSecret, createOwnerPass };
 };
