@@ -247,7 +247,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (!response.ok) throw new Error('Checkout is temporarily unavailable.');
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Checkout service returned HTTP ' + response.status + '.');
+      }
       return response.json();
     }
 
@@ -335,8 +338,8 @@
           handler: () => { localStorage.setItem(keyFor(plan) + ':confirming', '1'); attempts = 0; message('Checking your payment…'); void restoreCheckout(); },
           modal: { ondismiss: () => void restoreCheckout() }
         }).open();
-      } catch {
-        message('Checkout could not continue. If you already paid, check the status or contact store support with your receipt.');
+      } catch (error) {
+        if (seq === generation) message(error.message || 'Could not reach checkout. Check payment status before retrying.');
       } finally {
         busy = false;
       }
