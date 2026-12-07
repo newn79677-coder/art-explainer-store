@@ -49,35 +49,14 @@
       </div>
     </div>
 
-    <div class="space-y-3 mb-6 text-left">
-      <div>
-        <label class="text-xs text-slate-400 block mb-1">Full Name / Display Name</label>
-        <input id="userName" type="text" placeholder="Enter your name" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white" />
-      </div>
-    </div>
-
-    <button id="payBtn" onclick="initiatePayment()" class="w-full py-3 bg-blue-600 hover:bg-blue-500 transition font-semibold rounded-xl text-sm shadow-lg shadow-blue-600/30">
-      Pay ₹99 & Get Instant Access
-    </button>
-
-    <div id="resultBox" class="mt-6 hidden p-4 bg-emerald-950/40 border border-emerald-700/70 rounded-xl text-center space-y-3">
-      <p class="text-xs text-emerald-400 font-semibold">✅ Payment Verified! Join Within 1 Hour:</p>
-      
-      <a id="inviteLink" href="#" class="block w-full bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-3 rounded-lg text-sm font-bold transition shadow-lg shadow-emerald-600/20">
-        Join Official Channel 🚀
-      </a>
-
-      <div class="bg-slate-950 border border-slate-700 rounded-lg p-2 flex items-center justify-between gap-2">
-        <input id="inviteLinkText" type="text" readonly class="bg-transparent text-[11px] text-slate-300 w-full focus:outline-none select-all" />
-        <button onclick="copyInviteLink(this)" class="shrink-0 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold px-3 py-1.5 rounded-md transition">
-          Copy Link 📋
-        </button>
-      </div>
-
-      <p class="text-[11px] text-amber-300/90 leading-snug">
-        ⏳ <strong>Valid for 1 hour • 1-user single link.</strong> Button se Telegram na khule toh <strong>Copy Link</strong> dabakar seedha Telegram app me paste karein.
-      </p>
-    </div>
+    <button id="payBtn" onclick="startCheckout(false)" class="w-full py-3 bg-blue-600 hover:bg-blue-500 font-semibold rounded-xl">Pay ₹99</button>
+    <button id="connectBtn" onclick="startCheckout(true)" class="mt-3 text-sm underline">Connect Telegram first (optional)</button>
+    <section id="receipt" aria-live="polite" class="mt-4 space-y-3 text-sm">
+      <p id="checkoutMessage"></p>
+      <a id="telegramAction" hidden target="_blank" rel="noopener noreferrer" class="text-blue-300 underline"></a>
+      <button id="refreshOrder" hidden class="underline">Check payment status</button>
+      <button id="newPurchase" hidden class="underline">Start another purchase</button>
+    </section>
   </main>
 
   <footer class="max-w-2xl w-full mx-auto mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-400 space-y-3">
@@ -161,6 +140,7 @@
     function selectPlan(planId, price) {
       currentPlanId = planId;
       currentPrice = price;
+      if (typeof restoreCheckout === "function") void restoreCheckout();
 
       document.querySelectorAll('.plan-card').forEach(card => {
         card.className = 'plan-card cursor-pointer p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-blue-500/60 transition flex justify-between items-center relative';
@@ -260,97 +240,126 @@
       `).join('');
     }
 
-    async function initiatePayment() {
-      const name = document.getElementById('userName').value.trim() || 'Member';
-      const btn = document.getElementById('payBtn');
-      btn.innerText = 'Opening Checkout...';
-      btn.disabled = true;
+    const checkoutKey = 'art-store-checkout';
+    async function postCheckout(route, payload) {
+      const response = await fetch('/api/' + route, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) throw new Error('Checkout is temporarily unavailable.');
+      return response.json();
+    }
 
+    const el = id => document.getElementById(id);
+    const keyFor = plan => checkoutKey + ':' + plan;
+    let generation = 0;
+    let busy = false;
+    let poll;
+    let attempts = 0;
+    function message(text) { el('checkoutMessage').textContent = text; }
+    function action(label, url) {
+      const link = el('telegramAction');
+      link.textContent = label;
+      link.href = url;
+      link.hidden = false;
+    }
+    function resetReceipt() {
+      for (const id of ['telegramAction', 'refreshOrder', 'newPurchase']) el(id).hidden = true;
+      el('payBtn').hidden = false;
+      el('connectBtn').hidden = false;
+    }
+    function renderStatus(state, optional = false) {
+      resetReceipt();
+      el('connectBtn').hidden = state.connected;
+      if (state.paid) {
+        message('Payment confirmed. Open Telegram with the account you want to use and tap Start. Keep this personal link private.');
+        action('Join Telegram', state.url);
+        el('payBtn').hidden = el('connectBtn').hidden = true;
+        el('newPurchase').hidden = !state.connected;
+      } else if (state.processing || localStorage.getItem(keyFor(currentPlanId) + ':confirming')) {
+        message('Payment is processing. Check the status here before paying again.');
+        el('payBtn').hidden = true;
+      } else if (optional && !state.connected) {
+        message('To connect first, open the bot and tap Start. You can also pay now.');
+        action('Open Telegram bot', state.url);
+      } else {
+        message(state.connected ? 'Telegram connected.' : state.ordered ? 'No captured payment yet. If money was deducted, check the status again.' : '');
+      }
+      el('refreshOrder').hidden = state.paid || !state.ordered;
+    }
+    async function restoreCheckout() {
+      clearTimeout(poll);
+      const seq = ++generation;
+      const saved = localStorage.getItem(keyFor(currentPlanId));
+      resetReceipt();
+      message('');
+      if (!saved) return;
       try {
-        const orderRes = await fetch('/api/create-order', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ planId: currentPlanId, name: name })
-        });
-        const orderData = await orderRes.json();
-
-        if (!orderData.orderId) {
-          btn.disabled = false;
-          btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-          return;
+        const state = await postCheckout('checkout-status', { token: saved });
+        if (seq !== generation) return;
+        renderStatus(state);
+        if (state.ordered && !state.paid && attempts < 12) {
+          attempts += 1;
+          poll = setTimeout(restoreCheckout, 5000);
         }
-
-        function showSuccessLink(link) {
-          btn.classList.add('hidden');
-          const inviteCode = link.split('+')[1] || link.split('joinchat/')[1];
-          const appDeepLink = inviteCode ? `tg://join?invite=${inviteCode}` : link;
-
-          document.getElementById('inviteLink').href = appDeepLink;
-          document.getElementById('inviteLinkText').value = link;
-          document.getElementById('resultBox').classList.remove('hidden');
-
-          setTimeout(() => {
-            window.location.href = appDeepLink;
-          }, 500);
-        }
-
-        const options = {
-          key: orderData.keyId,
-          amount: orderData.amount,
-          currency: 'INR',
-          name: 'Art Explainer',
-          description: orderData.planLabel,
-          order_id: orderData.orderId,
-          handler: async function (response) {
-            btn.innerText = 'Verifying Payment... Please Wait';
-            const verifyRes = await fetch('/api/verify-payment', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                name: name,
-                planId: currentPlanId
-              })
-            });
-
-            const verifyData = await verifyRes.json();
-            if (verifyData.success) {
-              showSuccessLink(verifyData.inviteLink);
-            } else {
-              btn.disabled = false;
-              btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-            }
-          },
-          modal: {
-            ondismiss: async function () {
-              btn.innerText = 'Checking Payment Status...';
-              const checkRes = await fetch('/api/check-order', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ orderId: orderData.orderId, name: name })
-              });
-              const checkData = await checkRes.json();
-              if (checkData.success) {
-                showSuccessLink(checkData.inviteLink);
-              } else {
-                btn.disabled = false;
-                btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
-              }
-            }
-          },
-          prefill: { name: name },
-          theme: { color: '#2563eb' }
-        };
-
-        const rzp = new Razorpay(options);
-        rzp.open();
-      } catch (err) {
-        btn.disabled = false;
-        btn.innerText = `Pay ₹${currentPrice} & Get Instant Access`;
+      } catch {
+        if (seq !== generation) return;
+        message('Could not check this order. Try Check payment status.');
+        el('refreshOrder').hidden = false;
       }
     }
+    async function startCheckout(optional) {
+      if (busy) return;
+      clearTimeout(poll);
+      busy = true;
+      const plan = currentPlanId;
+      const seq = ++generation;
+      try {
+        let token = localStorage.getItem(keyFor(plan));
+        if (!token) {
+          const created = await postCheckout('connect', { planId: plan });
+          token = created.token;
+          localStorage.setItem(keyFor(plan), token);
+        }
+        localStorage.setItem('art-last-plan', plan);
+        const state = await postCheckout('checkout-status', { token });
+        if (seq !== generation) return;
+        renderStatus(state, optional);
+        if (state.paid || state.processing || optional || localStorage.getItem(keyFor(plan) + ':confirming')) return;
+        const order = await postCheckout('checkout-order', { token });
+        if (seq !== generation) return;
+        if (order.paid) return await restoreCheckout();
+        new Razorpay({
+          key: order.keyId, order_id: order.orderId, amount: order.amount, currency: 'INR', name: 'Art Explainer',
+          handler: () => { localStorage.setItem(keyFor(plan) + ':confirming', '1'); attempts = 0; message('Checking your payment…'); void restoreCheckout(); },
+          modal: { ondismiss: () => void restoreCheckout() }
+        }).open();
+      } catch {
+        message('Checkout could not continue. If you already paid, check the status or contact store support with your receipt.');
+      } finally {
+        busy = false;
+      }
+    }
+    el('refreshOrder').onclick = restoreCheckout;
+    el('newPurchase').onclick = () => {
+      localStorage.removeItem(keyFor(currentPlanId) + ':confirming');
+      localStorage.removeItem(keyFor(currentPlanId));
+      void restoreCheckout();
+    };
+    // Recover checkouts created by the previous release in this browser.
+    try {
+      const old = JSON.parse(localStorage.getItem(checkoutKey));
+      if (old?.token && old.plan && !localStorage.getItem(keyFor(old.plan))) {
+        localStorage.setItem(keyFor(old.plan), old.token);
+        localStorage.setItem('art-last-plan', old.plan);
+      }
+      localStorage.removeItem(checkoutKey);
+      const plan = localStorage.getItem('art-last-plan');
+      const card = document.getElementById('card-' + plan);
+      if (card) card.click();
+      else void restoreCheckout();
+    } catch { message('Please enable browser storage to recover your checkout.'); }
   </script>
 </body>
 </html>
