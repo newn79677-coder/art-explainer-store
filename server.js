@@ -3,7 +3,7 @@ const express = require('express');
 const axios = require('axios');
 const path = require('path');
 const Razorpay = require('razorpay');
-const crypto = require('crypto');
+const registerStore = require('./store');
 const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
@@ -19,8 +19,7 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const CHANNEL_ID = process.env.CHANNEL_ID;
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
-const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || RAZORPAY_KEY_SECRET;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'juned123';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const APP_URL = process.env.RENDER_EXTERNAL_URL || 'https://art-explainer.onrender.com';
@@ -40,7 +39,12 @@ const PLANS = {
   '45days': { amount: 12900, label: '45 Days Extended Pass', days: 45 }
 };
 
-const generatedOrders = new Map();
+async function telegram(method, body) {
+  const response = await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, body, { timeout: 10000 });
+  return response.data.result;
+}
+
+const store = registerStore(app, { supabase, razorpay, plans: PLANS, telegram });
 
 // 1-Time Link valid strictly for 1 hour (60 * 60 seconds) to join
 async function createOneTimeLink(customerName = 'Member') {
@@ -67,38 +71,12 @@ async function revokeInviteLink(inviteLink) {
   }
 }
 
-async function getOrCreateOrderLink(orderId, plan, customerName) {
-  if (orderId && generatedOrders.has(orderId)) {
-    return generatedOrders.get(orderId);
-  }
-
-  const inviteLink = await createOneTimeLink(`${customerName} (${plan.days}d)`);
-  if (orderId) {
-    generatedOrders.set(orderId, inviteLink);
-    setTimeout(() => generatedOrders.delete(orderId), 24 * 60 * 60 * 1000);
-  }
-
-  const { error: dbError } = await supabase
-    .from('telegram_subscriptions')
-    .insert([{
-      invite_link: inviteLink,
-      plan_days: plan.days,
-      status: 'pending'
-    }]);
-
-  if (dbError) {
-    console.error('Supabase Insert Error:', dbError.message);
-  }
-
-  return inviteLink;
-}
-
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
 // Telegram Webhook: Sirf hamare Supabase links ko track karega; Telegram Stars / Cosmofeed ko ignore karega
-app.post('/telegram-webhook', async (req, res) => {
+app.post('/telegram-webhook', store.handleTelegram, async (req, res) => {
   try {
     const update = req.body;
     const chatMember = update.chat_member;
@@ -113,170 +91,39 @@ app.post('/telegram-webhook', async (req, res) => {
       const userId = chatMember.new_chat_member.user.id;
 
       // Check karo ki kya yeh link hamari website/admin panel ne banaya hai
-      const { data: sub } = await supabase
+      const { data: sub, error } = await supabase
         .from('telegram_subscriptions')
         .select('*')
         .eq('invite_link', usedLink)
         .maybeSingle();
 
       // Agar link Supabase me nahi hai (Telegram Stars / Cosmofeed / Direct Link), toh kuch mat karo!
+      if (error) throw error;
       if (!sub) {
         console.log(`External joiner ${userId} (Stars/Cosmofeed) allowed without interference.`);
         return res.sendStatus(200);
       }
 
-      // Sirf hamari website ke link ko 1st join par revoke karo
-      await revokeInviteLink(usedLink);
-
       if (sub.status === 'pending') {
-        const expiresAt = new Date(Date.now() + sub.plan_days * 24 * 60 * 60 * 1000).toISOString();
-        await supabase
-          .from('telegram_subscriptions')
-          .update({
-            telegram_user_id: userId,
-            expires_at: expiresAt,
-            status: 'active'
-          })
-          .eq('id', sub.id);
-        console.log(`User ${userId} active for ${sub.plan_days} days until ${expiresAt}`);
-      } else {
-        // Agar hamara hi link pehle se 'active' ya 'expired' ho chuka hai aur 2nd user ghusa, toh kick karo
-        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/banChatMember`, {
-          chat_id: CHANNEL_ID,
-          user_id: userId
-        });
-        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/unbanChatMember`, {
-          chat_id: CHANNEL_ID,
-          user_id: userId,
-          only_if_banned: true
-        });
-        console.log(`Blocked 2nd user ${userId} on already-used website link ${usedLink}`);
+        const joinedAt = Number(chatMember.date) * 1000 || Date.now();
+        const expiresAt = new Date(joinedAt + sub.plan_days * 86400000).toISOString();
+        const { error: updateError } = await supabase.from('telegram_subscriptions')
+          .update({ telegram_user_id: userId, expires_at: expiresAt, status: 'active' })
+          .eq('id', sub.id).eq('status', 'pending');
+        if (updateError) throw updateError;
       }
+      await revokeInviteLink(usedLink);
     }
-  } catch (err) {
-    console.error('Telegram Webhook Error:', err.message);
-  }
-  res.sendStatus(200);
-});
-
-app.post('/razorpay-webhook', async (req, res) => {
-  try {
-    const signature = req.headers['x-razorpay-signature'];
-    const expectedSignature = crypto
-      .createHmac('sha256', RAZORPAY_WEBHOOK_SECRET)
-      .update(req.rawBody)
-      .digest('hex');
-
-    if (signature !== expectedSignature) {
-      return res.status(400).send('Invalid signature');
-    }
-
-    const event = req.body;
-    if (event.event === 'payment.captured') {
-      const payment = event.payload.payment.entity;
-      const planId = payment.notes?.planId || '1month';
-      const customerName = payment.notes?.name || payment.email || payment.contact || 'VIP Member';
-      const plan = PLANS[planId] || PLANS['1month'];
-
-      await getOrCreateOrderLink(payment.order_id, plan, customerName);
-    }
-    res.status(200).json({ status: 'ok' });
-  } catch (err) {
-    console.error('Razorpay Webhook Error:', err.message);
-    res.status(200).json({ status: 'logged' });
-  }
-});
-
-app.post('/api/create-order', async (req, res) => {
-  try {
-    const { planId, name } = req.body;
-    const validPlanId = PLANS[planId] ? planId : '1month';
-    const selectedPlan = PLANS[validPlanId];
-
-    const options = {
-      amount: selectedPlan.amount,
-      currency: 'INR',
-      receipt: `rcpt_${Date.now()}`,
-      notes: {
-        planId: validPlanId,
-        name: name || 'Member'
-      }
-    };
-
-    const order = await razorpay.orders.create(options);
-    res.json({
-      orderId: order.id,
-      amount: order.amount,
-      keyId: RAZORPAY_KEY_ID,
-      planLabel: selectedPlan.label
-    });
-  } catch (error) {
-    console.error('Order Error:', error);
-    res.status(500).json({ error: 'Failed to create order' });
-  }
-});
-
-app.post('/api/verify-payment', async (req, res) => {
-  try {
-    const {
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-      name,
-      planId
-    } = req.body;
-
-    const sign = razorpay_order_id + '|' + razorpay_payment_id;
-    const expectedSign = crypto
-      .createHmac('sha256', RAZORPAY_KEY_SECRET)
-      .update(sign.toString())
-      .digest('hex');
-
-    if (razorpay_signature !== expectedSign) {
-      return res.status(400).json({ success: false, message: 'Invalid payment signature' });
-    }
-
-    let resolvedPlanId = PLANS[planId] ? planId : '1month';
-    try {
-      const order = await razorpay.orders.fetch(razorpay_order_id);
-      if (order?.notes?.planId && PLANS[order.notes.planId]) {
-        resolvedPlanId = order.notes.planId;
-      }
-    } catch (_) {}
-
-    const plan = PLANS[resolvedPlanId];
-    const inviteLink = await getOrCreateOrderLink(razorpay_order_id, plan, name || 'User');
-
-    res.json({ success: true, inviteLink, planLabel: plan.label });
-  } catch (error) {
-    console.error('Verification Error:', error.response?.data || error.message);
-    res.status(500).json({ success: false, message: 'Payment verified but link generation failed' });
-  }
-});
-
-app.post('/api/check-order', async (req, res) => {
-  try {
-    const { orderId, name } = req.body;
-    if (!orderId) return res.json({ success: false });
-
-    const payments = await razorpay.orders.fetchPayments(orderId);
-    const captured = payments.items?.find(p => p.status === 'captured');
-    if (!captured) return res.json({ success: false });
-
-    const order = await razorpay.orders.fetch(orderId);
-    const plan = PLANS[order.notes?.planId] || PLANS['1month'];
-    const inviteLink = await getOrCreateOrderLink(orderId, plan, name || 'User');
-
-    res.json({ success: true, inviteLink, planLabel: plan.label });
-  } catch (err) {
-    res.json({ success: false });
+    res.sendStatus(200);
+  } catch {
+    res.sendStatus(503);
   }
 });
 
 app.post('/api/admin/generate-link', async (req, res) => {
   try {
     const { password, days, label } = req.body;
-    if (password !== ADMIN_PASSWORD) {
+    if (!ADMIN_PASSWORD || password !== ADMIN_PASSWORD) {
       return res.status(401).json({ success: false, message: 'Wrong password' });
     }
 
@@ -301,7 +148,7 @@ app.post('/api/admin/generate-link', async (req, res) => {
 app.post('/api/admin/pending', async (req, res) => {
   try {
     const { password } = req.body;
-    if (password !== ADMIN_PASSWORD) {
+    if (!ADMIN_PASSWORD || password !== ADMIN_PASSWORD) {
       return res.status(401).json({ success: false, message: 'Wrong password' });
     }
 
@@ -318,49 +165,26 @@ app.post('/api/admin/pending', async (req, res) => {
   }
 });
 
-// Auto-Kick Checker: Har 5 minute me sirf hamare website wale expired members ko remove karega
-async function checkExpiredMembers() {
-  try {
-    const now = new Date().toISOString();
-    const { data: expiredSubs, error } = await supabase
-      .from('telegram_subscriptions')
-      .select('*')
-      .eq('status', 'active')
-      .lte('expires_at', now);
-
-    if (error || !expiredSubs || expiredSubs.length === 0) return;
-
-    for (const sub of expiredSubs) {
-      try {
-        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/banChatMember`, {
-          chat_id: CHANNEL_ID,
-          user_id: sub.telegram_user_id
-        });
-
-        await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/unbanChatMember`, {
-          chat_id: CHANNEL_ID,
-          user_id: sub.telegram_user_id,
-          only_if_banned: true
-        });
-
-        await supabase
-          .from('telegram_subscriptions')
-          .update({ status: 'expired' })
-          .eq('id', sub.id);
-      } catch (kickErr) {
-        console.error(`Failed to remove user ${sub.telegram_user_id}:`, kickErr.response?.data || kickErr.message);
-      }
-    }
-  } catch (err) {
-    console.error('Auto-kick loop error:', err.message);
-  }
-}
+app.post('/api/admin/expiry-preview', async (req, res) => {
+  if (!ADMIN_PASSWORD || req.body.password !== ADMIN_PASSWORD) return res.sendStatus(401);
+  const now = new Date().toISOString();
+  const [legacy, current] = await Promise.all([
+    supabase.from('telegram_subscriptions').select('*', { count: 'exact', head: true })
+      .eq('status', 'active').lte('expires_at', now),
+    supabase.from('store_checkouts').select('*', { count: 'exact', head: true })
+      .lte('expires_at', now)
+  ]);
+  if (legacy.error || current.error) return res.sendStatus(503);
+  res.json({ expiredLegacyRows: legacy.count, expiredOrderRows: current.count, removalMode: 'review' });
+});
 
 async function setupWebhook() {
+  if (!process.env.TELEGRAM_WEBHOOK_SECRET) return;
   try {
-    await axios.post(`https://api.telegram.org/bot${BOT_TOKEN}/setWebhook`, {
+    await telegram('setWebhook', {
       url: `${APP_URL}/telegram-webhook`,
-      allowed_updates: ['chat_member']
+      secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
+      allowed_updates: ['message', 'chat_member', 'chat_join_request']
     });
     console.log('Telegram chat_member webhook configured successfully.');
   } catch (err) {
@@ -372,6 +196,6 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, async () => {
   console.log(`Server running at http://localhost:${PORT}`);
   await setupWebhook();
-  checkExpiredMembers();
-  setInterval(checkExpiredMembers, 5 * 60 * 1000);
+  void store.deliver();
+  setInterval(store.deliver, 15000);
 });
